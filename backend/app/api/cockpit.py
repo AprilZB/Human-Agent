@@ -485,7 +485,7 @@ def get_team_leader_cockpit():
                     "name": s.name,
                     "employee_id": s.employee_id,
                     "contact": s.employee_id,
-                    "status_label": "上级负责",
+                    "status_label": "上级/负责人",
                     "online": True
                 })
         for m in members[:8]:

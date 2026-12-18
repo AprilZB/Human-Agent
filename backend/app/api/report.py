@@ -404,6 +404,9 @@ def get_target_team_member_ids(db, start_date=None, end_date=None, team_leader_i
     seen = set()
     pool = leader_subordinate_ids if leader_subordinate_ids else (att_eids + grade_eids)
     for eid in pool:
+        # 业务硬性规则：自己不可评自己，考评列表中自动剔除当前考评人本人
+        if lid and lid != 'SYS_ADMIN' and eid == lid:
+            continue
         if eid and eid not in seen:
             seen.add(eid)
             res.append(eid)
@@ -421,7 +424,10 @@ def get_grading_report():
         end_date = datetime(year, month, last_day).date()
 
         team_leader_id = request.args.get('team_leader_id')
-        # 仅筛选中包车间班组成员，避免渲染数千员工导致界面卡死
+        if not team_leader_id:
+            cur_user = _get_current_report_user(db)
+            if cur_user and cur_user.employee_id and cur_user.role != 'SYS_ADMIN':
+                team_leader_id = cur_user.employee_id
         member_ids = get_target_team_member_ids(db, start_date, end_date, team_leader_id)
         
         employees = db.query(BaseEmployee).filter(BaseEmployee.employee_id.in_(member_ids)).all()
@@ -465,10 +471,14 @@ def save_daily_grade():
     db = SessionLocal()
     try:
         data = request.json
-        employee_id = data.get('employee_id')
+        employee_id = str(data.get('employee_id') or '').strip()
         grade_date = data.get('grade_date')
         score = data.get('score')
         remark = data.get('remark', '')
+
+        cur_user = _get_current_report_user(db)
+        if cur_user and cur_user.employee_id and str(cur_user.employee_id).strip() == employee_id:
+            return jsonify({"error": "自己不可对自己进行考评打分"}), 403
         
         # update or insert
         grade = db.query(BizEmployeeDailyGrade).filter_by(employee_id=employee_id, grade_date=grade_date).first()

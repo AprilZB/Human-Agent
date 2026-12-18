@@ -195,7 +195,7 @@
                     <span style="white-space: nowrap;">{{ row.employee_id || row.contact || '-' }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column prop="status_label" label="状态" width="76" align="center">
+                <el-table-column prop="status_label" label="状态" width="92" align="center">
                   <template #default="{ row }">
                     <span :style="{ color: row.status_label.includes('待') ? '#fbbf24' : '#4ade80', fontSize: '11px', whiteSpace: 'nowrap' }">{{ row.status_label }}</span>
                   </template>
