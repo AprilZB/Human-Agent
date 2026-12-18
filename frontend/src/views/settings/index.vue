@@ -278,6 +278,52 @@
               <el-pagination v-model:current-page="empPage" v-model:page-size="empSize" :total="empTotal" layout="total, prev, pager, next" @current-change="fetchAphrEmployees" />
             </div>
           </el-card>
+
+          <!-- APHR 员工考勤高时效同步面板 -->
+          <el-card shadow="never" style="margin-top: 16px;">
+            <template #header>
+              <div class="card-header-flex">
+                <span class="font-bold">APHR 员工考勤高时效同步（全公司全员 · 5段错峰调度）</span>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  <el-switch
+                    v-model="attSyncStatus.enabled"
+                    active-text="定时开启"
+                    inactive-text="已暂停"
+                    @change="toggleAttSyncEnabled"
+                  />
+                  <el-tag :type="attSyncStatus.last_sync_status === 'SUCCESS' ? 'success' : (attSyncStatus.last_sync_status === 'FAILED' ? 'danger' : 'info')" size="small">
+                    {{ attSyncStatus.last_sync_status || 'PENDING' }}
+                  </el-tag>
+                </div>
+              </div>
+            </template>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 10px;">
+              <el-date-picker
+                v-model="attSyncRange"
+                type="daterange"
+                range-separator="至"
+                start-placeholder="开始日期"
+                end-placeholder="结束日期"
+                value-format="YYYY-MM-DD"
+                size="small"
+                style="width: 240px;"
+              />
+              <el-button type="primary" size="small" :loading="attSyncing" @click="runAttSync('recent')">立即同步近2天</el-button>
+              <el-button type="success" plain size="small" :loading="attSyncing" @click="runAttSync('range')">按所选区间同步</el-button>
+              <el-button type="warning" plain size="small" :loading="attSyncing" @click="runAttSync('current_month')">一键回补本月考勤</el-button>
+              <el-button size="small" @click="fetchAttSyncStatus">刷新状态</el-button>
+            </div>
+            <div style="font-size: 12.5px; color: #94a3b8; line-height: 1.7;">
+              <div><b>分时段策略：</b>{{ attSyncStatus.schedule_desc || '-' }}</div>
+              <div>
+                <b>最近同步：</b>{{ attSyncStatus.last_sync_time || '尚未执行' }}
+                <span v-if="attSyncStatus.last_sync_report?.upserted !== undefined" style="margin-left: 12px;">
+                  区间 {{ attSyncStatus.last_sync_report.start_date }} ~ {{ attSyncStatus.last_sync_report.end_date }}，拉取 {{ attSyncStatus.last_sync_report.fetched }} 条，入库 {{ attSyncStatus.last_sync_report.upserted }} 条（耗时 {{ attSyncStatus.last_sync_report.duration_sec }}s）
+                </span>
+                <span v-if="attSyncStatus.next_run_time" style="margin-left: 12px;">| 下次执行：{{ attSyncStatus.next_run_time }}</span>
+              </div>
+            </div>
+          </el-card>
         </el-tab-pane>
 
         <!-- Tab 2: 全局系统参数 -->
@@ -1496,8 +1542,66 @@ const handleTestLlm = async () => {
   }
 }
 
+const attSyncing = ref(false)
+const attSyncRange = ref<string[]>([])
+const attSyncStatus = reactive<any>({
+  enabled: true,
+  schedule_desc: '',
+  next_run_time: '',
+  last_sync_time: '',
+  last_sync_status: 'PENDING',
+  last_sync_report: {},
+})
+
+const fetchAttSyncStatus = async () => {
+  try {
+    const res = await axios.get('/api/v1/aphr/attendance-sync/config')
+    Object.assign(attSyncStatus, res.data || {})
+  } catch {
+    // ignore
+  }
+}
+
+const toggleAttSyncEnabled = async (val: boolean) => {
+  try {
+    const res = await axios.post('/api/v1/aphr/attendance-sync/config', { enabled: val })
+    Object.assign(attSyncStatus, res.data || {})
+    ElMessage.success(val ? '已开启 APHR 考勤分时段高时效同步' : '已暂停 APHR 考勤定时同步')
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.error || '切换状态失败')
+    fetchAttSyncStatus()
+  }
+}
+
+const runAttSync = async (mode: 'recent' | 'range' | 'current_month') => {
+  const payload: any = { mode }
+  if (mode === 'range') {
+    if (!attSyncRange.value || attSyncRange.value.length !== 2) {
+      ElMessage.warning('请先选择开始与结束日期')
+      return
+    }
+    payload.start_date = attSyncRange.value[0]
+    payload.end_date = attSyncRange.value[1]
+  } else if (mode === 'recent') {
+    payload.days_back = 2
+  }
+  attSyncing.value = true
+  try {
+    const res = await axios.post('/api/v1/aphr/attendance-sync/run', payload)
+    const d = res.data || {}
+    ElMessage.success(`考勤同步完成：${d.start_date} ~ ${d.end_date}，入库 ${d.upserted || 0} 条（耗时 ${d.duration_sec || 0}s）`)
+    fetchAttSyncStatus()
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.error || '考勤同步失败')
+    fetchAttSyncStatus()
+  } finally {
+    attSyncing.value = false
+  }
+}
+
 onMounted(() => {
   fetchAphrConfig()
+  fetchAttSyncStatus()
   fetchAphrEmployees()
   fetchLlmConfig()
   fetchDtAnomStatus()

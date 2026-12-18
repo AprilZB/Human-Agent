@@ -188,12 +188,16 @@
           <div class="panel-body">
             <div class="table-flex-wrap">
               <el-table :data="data.line_members || []" size="small" height="100%" stripe>
-                <el-table-column prop="role" label="岗位/角色" min-width="82" show-overflow-tooltip />
+                <el-table-column prop="role" label="岗位/角色" min-width="76" show-overflow-tooltip />
                 <el-table-column prop="name" label="姓名" width="60" show-overflow-tooltip />
-                <el-table-column prop="contact" label="钉钉/工号" min-width="95" show-overflow-tooltip />
-                <el-table-column prop="status_label" label="状态" width="66" align="center">
+                <el-table-column prop="employee_id" label="工号" min-width="92" show-overflow-tooltip>
                   <template #default="{ row }">
-                    <span :style="{ color: row.status_label.includes('待') ? '#fbbf24' : '#4ade80', fontSize: '10.5px' }">{{ row.status_label }}</span>
+                    <span style="white-space: nowrap;">{{ row.employee_id || row.contact || '-' }}</span>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="status_label" label="状态" width="76" align="center">
+                  <template #default="{ row }">
+                    <span :style="{ color: row.status_label.includes('待') ? '#fbbf24' : '#4ade80', fontSize: '11px', whiteSpace: 'nowrap' }">{{ row.status_label }}</span>
                   </template>
                 </el-table-column>
               </el-table>

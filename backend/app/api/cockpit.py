@@ -480,24 +480,24 @@ def get_team_leader_cockpit():
             for s in lead_emps:
                 seen_lm.add(s.employee_id)
                 line_members.append({
-                    "department": s.department_name or workshop_code,
-                    "role": s.position or '负责人',
+                    "department": s.prod_dept_name or s.department_name or workshop_code,
+                    "role": s.prod_position or s.position or '负责人',
                     "name": s.name,
                     "employee_id": s.employee_id,
-                    "contact": s.phone or s.employee_id,
-                    "status_label": "上级/负责人",
+                    "contact": s.employee_id,
+                    "status_label": "上级负责",
                     "online": True
                 })
-        for m in members[:5]:
+        for m in members[:8]:
             if m.employee_id in seen_lm:
                 continue
             seen_lm.add(m.employee_id)
             line_members.append({
-                "department": m.department_name or workshop_code,
-                "role": m.position or '作业员',
+                "department": m.prod_dept_name or m.department_name or workshop_code,
+                "role": m.prod_position or m.position or '作业员',
                 "name": m.name,
                 "employee_id": m.employee_id,
-                "contact": m.phone or m.employee_id,
+                "contact": m.employee_id,
                 "status_label": "双证有效" if (m.health_cert_status == '有效' and m.work_cert_status == '有效') else "资质待补",
                 "online": True
             })

@@ -1242,4 +1242,58 @@ def email_report_logs_api():
         db.close()
 
 
+# ================= APHR 考勤高时效同步配置与手工触发 =================
+
+@system_bp.route("/aphr/attendance-sync/config", methods=["GET", "POST"])
+def aphr_attendance_sync_config_api():
+    """读取或更新 APHR 考勤分时段高时效同步开关与运行状态"""
+    from app.services.aphr_service import (
+        get_attendance_sync_status,
+        set_config_dict,
+        update_attendance_scheduler_enabled,
+    )
+    db = SessionLocal()
+    try:
+        if request.method == "GET":
+            return jsonify(get_attendance_sync_status(db))
+        data = request.get_json(silent=True) or {}
+        enabled = bool(data.get("enabled", True))
+        set_config_dict(db, {"APHR_ATT_SYNC_ENABLED": "true" if enabled else "false"})
+        update_attendance_scheduler_enabled(enabled)
+        return jsonify({"success": True, **get_attendance_sync_status(db)})
+    finally:
+        db.close()
+
+
+@system_bp.route("/aphr/attendance-sync/run", methods=["POST"])
+def aphr_attendance_sync_run_api():
+    """手工触发 APHR 考勤同步（支持近 N 天增量、自定义日期区间、或一键回补本月）"""
+    from datetime import date as dt_date
+    from app.services.aphr_service import sync_attendance_from_aphr
+
+    data = request.get_json(silent=True) or {}
+    mode = (data.get("mode") or "recent").strip().lower()
+    start_date = (data.get("start_date") or "").strip() or None
+    end_date = (data.get("end_date") or "").strip() or None
+    days_back = int(data.get("days_back") or 2)
+
+    if mode == "current_month":
+        today = dt_date.today()
+        start_date = today.replace(day=1).isoformat()
+        end_date = today.isoformat()
+
+    try:
+        report = sync_attendance_from_aphr(
+            start_date=start_date,
+            end_date=end_date,
+            days_back=days_back,
+            trigger_type="MANUAL",
+        )
+        return jsonify(report)
+    except RuntimeError as re_err:
+        return jsonify({"error": str(re_err)}), 409
+    except Exception as e:
+        return jsonify({"error": f"APHR 考勤同步失败: {str(e)}"}), 500
+
+
 

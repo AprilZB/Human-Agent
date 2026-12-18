@@ -10,7 +10,12 @@ from app.api.data import data_bp
 from app.api.report import report_bp
 from app.api.cockpit import cockpit_bp
 from app.api.knowledge import knowledge_bp
-from app.services.aphr_service import init_aphr_scheduler, ensure_auth_tables_and_columns
+from app.services.aphr_service import (
+    init_aphr_scheduler,
+    init_aphr_attendance_scheduler,
+    ensure_auth_tables_and_columns,
+    ensure_attendance_sync_schema,
+)
 from app.services.workshop_ledger_service import ensure_workshop_matrix_tables_and_columns
 from app.services.attendance_report_service import ensure_email_report_tables, init_attendance_email_scheduler
 from app.services.sap_sync_service import init_sap_scheduler, ensure_sap_sync_tables_and_columns
@@ -35,6 +40,7 @@ app.register_blueprint(knowledge_bp, url_prefix='/api/v1/knowledge')
 
 try:
     ensure_auth_tables_and_columns()
+    ensure_attendance_sync_schema()
 except Exception:
     pass
 
@@ -67,6 +73,7 @@ def _start_background_schedulers():
     """统一启动后台定时调度器（仅在真正的工作进程调用，严禁在 Flask debug reloader 父进程启动）"""
     try:
         init_aphr_scheduler()
+        init_aphr_attendance_scheduler()
         init_sap_scheduler()
         init_dingtalk_anomaly_scheduler()
         init_alert_engine_scheduler()

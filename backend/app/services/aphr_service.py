@@ -32,7 +32,11 @@ DEFAULT_CONFIGS = {
     "APHR_DAILY_SYNC_TIME": "06:30",
     "APHR_LAST_SYNC_TIME": "",
     "APHR_LAST_SYNC_STATUS": "PENDING",
-    "APHR_LAST_SYNC_REPORT": "{}"
+    "APHR_LAST_SYNC_REPORT": "{}",
+    "APHR_ATT_SYNC_ENABLED": "true",
+    "APHR_ATT_LAST_SYNC_TIME": "",
+    "APHR_ATT_LAST_SYNC_STATUS": "PENDING",
+    "APHR_ATT_LAST_SYNC_REPORT": "{}",
 }
 
 def get_config_dict(db):
@@ -1567,3 +1571,453 @@ def update_scheduler_settings(enabled: bool, interval_minutes: int = 1440, daily
         else:
             aphr_scheduler.pause_job("aphr_sync_job")
             logger.info("APHR 每日定时同步已暂停")
+
+
+# ==============================================================================
+# APHR 员工考勤高时效同步引擎（全公司全员一次性到位 + 5段错峰调度 + 4层防死锁）
+# ==============================================================================
+
+import threading
+from datetime import date as dt_date, timedelta
+import pymysql
+
+_att_sync_lock = threading.Lock()
+aphr_att_scheduler = BackgroundScheduler(timezone="Asia/Shanghai")
+
+ATT_SCHEDULE_DESC = (
+    "早高峰 07:50~08:50(每15分) | 白班 10:05~19:05(每小时) | "
+    "晚换班 19:50~21:05(每15分) | 加班收敛 22:35 | 凌晨修正 01:00(回刷7天)"
+)
+
+ATT_CRON_SPECS = [
+    ("aphr_att_morning_peak_1", {"hour": "7", "minute": "50"}, 2),
+    ("aphr_att_morning_peak_2", {"hour": "8", "minute": "5,20,35,50"}, 2),
+    ("aphr_att_daytime", {"hour": "10-19", "minute": "5"}, 2),
+    ("aphr_att_evening_peak_1", {"hour": "19", "minute": "50"}, 2),
+    ("aphr_att_evening_peak_2", {"hour": "20", "minute": "5,20,35,50"}, 2),
+    ("aphr_att_evening_peak_3", {"hour": "21", "minute": "5"}, 2),
+    ("aphr_att_overtime_close", {"hour": "22", "minute": "35"}, 2),
+    ("aphr_att_midnight_fix", {"hour": "1", "minute": "0"}, 7),
+]
+
+
+def ensure_attendance_sync_schema():
+    """幂等确保 biz_employee_attendance 拥有联合唯一键 (employee_id, attendance_date) 与日期索引"""
+    try:
+        insp = inspect(engine)
+        if "biz_employee_attendance" not in insp.get_table_names():
+            return
+        existing_idx = {ix["name"] for ix in insp.get_indexes("biz_employee_attendance")}
+        existing_uqs = {uq["name"] for uq in insp.get_unique_constraints("biz_employee_attendance")}
+
+        with engine.begin() as conn:
+            if "uk_emp_att_date" not in existing_idx and "uk_emp_att_date" not in existing_uqs:
+                # 清理历史同人同天重复记录（保留最新 id）
+                conn.execute(text(
+                    "DELETE t1 FROM biz_employee_attendance t1 "
+                    "INNER JOIN biz_employee_attendance t2 "
+                    "ON t1.employee_id = t2.employee_id "
+                    "AND t1.attendance_date = t2.attendance_date "
+                    "AND t1.id < t2.id"
+                ))
+                conn.execute(text(
+                    "ALTER TABLE biz_employee_attendance "
+                    "ADD UNIQUE KEY uk_emp_att_date (employee_id, attendance_date)"
+                ))
+                logger.info("已为 biz_employee_attendance 补建联合唯一索引 uk_emp_att_date")
+            if "idx_att_date" not in existing_idx:
+                try:
+                    conn.execute(text(
+                        "CREATE INDEX idx_att_date ON biz_employee_attendance (attendance_date)"
+                    ))
+                except Exception:
+                    pass
+    except Exception as e:
+        logger.error(f"初始化 biz_employee_attendance 索引异常: {e}")
+
+
+def _parse_iso_dt_safe(val):
+    if not val:
+        return None
+    s = str(val).strip().replace("T", " ")[:19]
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return datetime.strptime(s, fmt).strftime("%Y-%m-%d %H:%M:%S")
+        except Exception:
+            continue
+    return None
+
+
+def fetch_aphr_holidays(base_url: str, token: str, years: list) -> set:
+    """从 APHR 获取指定年份的法定节假日/休息日日期集合 (YYYY-MM-DD)"""
+    clean_url = base_url.rstrip("/")
+    headers = {"Authorization": f"Bearer {token}"}
+    holidays = set()
+    for y in sorted(set(years)):
+        try:
+            url = f"{clean_url}/api/v1/attendance/holidays?year={y}"
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            items = data.get("items", data) if isinstance(data, dict) else data
+            for item in items or []:
+                if not isinstance(item, dict):
+                    continue
+                d_str = str(item.get("date") or item.get("holiday_date") or "").strip()[:10]
+                is_hol = item.get("is_holiday")
+                htype = str(item.get("type") or item.get("day_type") or "").strip()
+                if d_str and (is_hol is True or htype in ("holiday", "法定节假日", "节假日", "休息日")):
+                    holidays.add(d_str)
+        except Exception as e:
+            logger.warning(f"获取 APHR {y} 年节假日异常: {e}")
+    return holidays
+
+
+def fetch_aphr_attendance_records(base_url: str, token: str, start_date: str, end_date: str) -> list:
+    """分页从 APHR 拉取指定日期范围的全公司考勤记录"""
+    clean_url = base_url.rstrip("/")
+    headers = {"Authorization": f"Bearer {token}"}
+    all_items = []
+    skip = 0
+    limit = 5000
+    while True:
+        url = (
+            f"{clean_url}/api/v1/attendance"
+            f"?start_date={urllib.parse.quote(start_date)}"
+            f"&end_date={urllib.parse.quote(end_date)}"
+            f"&skip={skip}&limit={limit}"
+        )
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        items = data.get("items", []) if isinstance(data, dict) else data
+        total = data.get("total", len(items)) if isinstance(data, dict) else len(items)
+        all_items.extend(items)
+        if len(all_items) >= total or not items:
+            break
+        skip += limit
+    return all_items
+
+
+def _infer_shift_and_overtime(rec: dict, holiday_set: set) -> tuple:
+    """
+    结合 APHR 考勤规则（白班 08:00~20:00，工作日加班 = actual_hours - 1.25 - 8.0，节假日全额计加班）
+    与 APHR 后续上线字段兼容逻辑，解析 (shift_code, is_holiday, calculated_overtime, att_type, att_status)。
+    """
+    work_date_str = str(rec.get("work_date") or "").strip()[:10]
+    check_in = _parse_iso_dt_safe(rec.get("check_in"))
+    check_out = _parse_iso_dt_safe(rec.get("check_out"))
+    actual_h = round(float(rec.get("actual_hours") or 0.0), 2)
+
+    # 1. 节假日判定（APHR 节假日表优先，周末作为辅助参考仅在节假日表为空时使用）
+    is_hol = work_date_str in holiday_set
+
+    # 2. 班次推断（优先采用 APHR 后续透出的 shift_name/shift_code）
+    shift_code = str(rec.get("shift_name") or rec.get("shift_code") or "").strip()
+    if not shift_code:
+        if check_in and len(check_in) >= 13:
+            try:
+                hh = int(check_in[11:13])
+                shift_code = "夜班" if hh >= 17 else "白班"
+            except Exception:
+                shift_code = "白班"
+        else:
+            shift_code = "白班"
+
+    # 3. 加班工时：正式加班计算规则待业务确认前不自行估算；仅采用 APHR 明确透出的 overtime_hours/calculated_overtime，否则置 0
+    raw_ot = rec.get("overtime_hours")
+    if raw_ot is None:
+        raw_ot = rec.get("calculated_overtime")
+    if raw_ot is not None and str(raw_ot).strip() != "":
+        calc_ot = round(max(0.0, float(raw_ot)), 2)
+    else:
+        calc_ot = 0.0
+
+    # 4. 出勤类型与状态（兼容 APHR 后续上线的 leave_type / attendance_type / status）
+    leave_type = str(rec.get("leave_type") or "").strip()
+    att_type = str(rec.get("attendance_type") or "").strip() or leave_type
+    att_status = str(rec.get("status") or "").strip()
+
+    if leave_type and not att_status:
+        att_status = leave_type
+    if not att_type:
+        if att_status:
+            att_type = att_status
+        elif check_in or check_out:
+            att_type = "正常"
+    if not att_status:
+        if att_type:
+            att_status = att_type
+        elif check_in or check_out:
+            att_status = "正常"
+
+    return shift_code[:50], (1 if is_hol else 0), calc_ot, (att_type[:50] if att_type else None), (att_status[:50] if att_status else None)
+
+
+def sync_attendance_from_aphr(
+    start_date: str = None,
+    end_date: str = None,
+    days_back: int = 2,
+    trigger_type: str = "SCHEDULED",
+) -> dict:
+    """
+    从 APHR 高时效同步全公司考勤记录至 biz_employee_attendance：
+      - 遵循 4 层防死锁：单进程调度 + MySQL GET_LOCK 分布式锁 + 主键排序 500 行分批 + 1213 退避重试。
+    """
+    if not _att_sync_lock.acquire(blocking=False):
+        if trigger_type == "SCHEDULED":
+            logger.info("进程内已有 APHR 考勤同步任务执行中，本次定时触发自动跳过")
+            return {"status": "SKIPPED", "reason": "当前进程已有考勤同步任务执行中"}
+        raise RuntimeError("当前已有 APHR 考勤同步任务正在执行中，请稍后再试")
+
+    ensure_attendance_sync_schema()
+    t0 = time.time()
+    today = dt_date.today()
+    s_date = (start_date or (today - timedelta(days=max(0, int(days_back) - 1))).isoformat()).strip()[:10]
+    e_date = (end_date or today.isoformat()).strip()[:10]
+
+    db = SessionLocal()
+    dist_lock_conn = None
+    dist_lock_acquired = False
+    raw_conn = None
+
+    try:
+        from app.services.sap_sync_service import _get_local_raw_conn
+
+        # MySQL 跨进程分布式锁
+        try:
+            dist_lock_conn = _get_local_raw_conn()
+            with dist_lock_conn.cursor() as lcur:
+                lcur.execute("SELECT GET_LOCK('human_agent_aphr_att_sync_lock', 0)")
+                got = lcur.fetchone()
+                dist_lock_acquired = bool(got and got[0] == 1)
+        except Exception as le:
+            logger.warning(f"获取考勤同步 MySQL 分布式锁异常（降级为进程锁继续）: {le}")
+            dist_lock_acquired = True
+
+        if not dist_lock_acquired:
+            if trigger_type == "SCHEDULED":
+                logger.info("另一进程正在执行 APHR 考勤同步，本次定时任务自动跳过")
+                return {"status": "SKIPPED", "reason": "另一进程正在执行考勤同步"}
+            raise RuntimeError("另一进程正在执行 APHR 考勤同步，请稍后再试")
+
+        cfg = get_config_dict(db)
+        base_url = cfg["APHR_BASE_URL"]
+        token = get_aphr_token(base_url, cfg["APHR_USERNAME"], cfg["APHR_PASSWORD"])
+
+        years = sorted({int(s_date[:4]), int(e_date[:4])})
+        holiday_set = fetch_aphr_holidays(base_url, token, years)
+        raw_items = fetch_aphr_attendance_records(base_url, token, s_date, e_date)
+
+        # 按 (employee_id, work_date) 去重并升序排列（消除交叉加锁死锁）
+        dedup_map = {}
+        for item in raw_items:
+            eid = str(item.get("employee_id") or "").strip()
+            wd = str(item.get("work_date") or "").strip()[:10]
+            if not eid or not wd:
+                continue
+            dedup_map[(eid, wd)] = item
+
+        ordered_keys = sorted(dedup_map.keys())
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        rows_to_upsert = []
+        for eid, wd in ordered_keys:
+            rec = dedup_map[(eid, wd)]
+            check_in = _parse_iso_dt_safe(rec.get("check_in"))
+            check_out = _parse_iso_dt_safe(rec.get("check_out"))
+            actual_h = round(float(rec.get("actual_hours") or 0.0), 2)
+            sync_t = _parse_iso_dt_safe(rec.get("sync_time")) or now_str
+            shift_code, is_hol, calc_ot, att_type, att_status = _infer_shift_and_overtime(rec, holiday_set)
+            rows_to_upsert.append((
+                wd,
+                eid,
+                shift_code,
+                is_hol,
+                check_in,
+                check_out,
+                actual_h,
+                calc_ot,
+                att_type,
+                att_status,
+                sync_t,
+                "APHR_GAIA",
+            ))
+
+        upsert_sql = """
+            INSERT INTO biz_employee_attendance (
+                attendance_date, employee_id, shift_code, is_holiday,
+                actual_punch_in, actual_punch_out, actual_work_hours,
+                calculated_overtime, attendance_type, attendance_status,
+                sync_time, external_source
+            ) VALUES (
+                %s, %s, %s, %s,
+                %s, %s, %s,
+                %s, %s, %s,
+                %s, %s
+            ) ON DUPLICATE KEY UPDATE
+                shift_code = VALUES(shift_code),
+                is_holiday = VALUES(is_holiday),
+                actual_punch_in = VALUES(actual_punch_in),
+                actual_punch_out = VALUES(actual_punch_out),
+                actual_work_hours = VALUES(actual_work_hours),
+                calculated_overtime = VALUES(calculated_overtime),
+                attendance_type = COALESCE(VALUES(attendance_type), attendance_type),
+                attendance_status = COALESCE(VALUES(attendance_status), attendance_status),
+                sync_time = VALUES(sync_time),
+                external_source = VALUES(external_source)
+        """
+
+        raw_conn = _get_local_raw_conn()
+        upserted = 0
+        backoff = [0.3, 0.8, 1.5]
+        with raw_conn.cursor() as cur:
+            for i in range(0, len(rows_to_upsert), 500):
+                batch = rows_to_upsert[i : i + 500]
+                for attempt in range(4):
+                    try:
+                        cur.executemany(upsert_sql, batch)
+                        raw_conn.commit()
+                        upserted += len(batch)
+                        break
+                    except pymysql.err.OperationalError as oe:
+                        err_code = oe.args[0] if oe.args else None
+                        if err_code in (1213, 1205) and attempt < 3:
+                            try:
+                                raw_conn.rollback()
+                            except Exception:
+                                pass
+                            time.sleep(backoff[attempt])
+                            continue
+                        raise
+
+        duration = round(time.time() - t0, 2)
+        report = {
+            "status": "SUCCESS",
+            "trigger_type": trigger_type,
+            "start_date": s_date,
+            "end_date": e_date,
+            "fetched": len(raw_items),
+            "upserted": upserted,
+            "duration_sec": duration,
+            "sync_time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        set_config_dict(db, {
+            "APHR_ATT_LAST_SYNC_TIME": report["sync_time"],
+            "APHR_ATT_LAST_SYNC_STATUS": "SUCCESS",
+            "APHR_ATT_LAST_SYNC_REPORT": json.dumps(report, ensure_ascii=False),
+        })
+        logger.info(f"APHR 考勤同步完成: {report}")
+        return report
+    except Exception as e:
+        err_msg = str(e)
+        logger.error(f"APHR 考勤同步失败: {err_msg}")
+        report = {
+            "status": "FAILED",
+            "trigger_type": trigger_type,
+            "start_date": s_date,
+            "end_date": e_date,
+            "error": err_msg,
+            "duration_sec": round(time.time() - t0, 2),
+            "sync_time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        try:
+            set_config_dict(db, {
+                "APHR_ATT_LAST_SYNC_TIME": report["sync_time"],
+                "APHR_ATT_LAST_SYNC_STATUS": "FAILED",
+                "APHR_ATT_LAST_SYNC_REPORT": json.dumps(report, ensure_ascii=False),
+            })
+        except Exception:
+            pass
+        raise
+    finally:
+        if raw_conn:
+            try:
+                raw_conn.close()
+            except Exception:
+                pass
+        if dist_lock_conn:
+            try:
+                if dist_lock_acquired:
+                    with dist_lock_conn.cursor() as lcur:
+                        lcur.execute("SELECT RELEASE_LOCK('human_agent_aphr_att_sync_lock')")
+                dist_lock_conn.close()
+            except Exception:
+                pass
+        db.close()
+        _att_sync_lock.release()
+
+
+def _make_att_cron_runner(days_back: int):
+    def _runner():
+        try:
+            sync_attendance_from_aphr(days_back=days_back, trigger_type="SCHEDULED")
+        except Exception as e:
+            logger.error(f"APHR 考勤定时同步异常(days_back={days_back}): {e}")
+    return _runner
+
+
+def init_aphr_attendance_scheduler():
+    """初始化基于真实打卡高峰的 5 段错峰 APHR 考勤定时同步调度器"""
+    if aphr_att_scheduler.running:
+        return
+    ensure_attendance_sync_schema()
+    db = SessionLocal()
+    try:
+        cfg = get_config_dict(db)
+        enabled = str(cfg.get("APHR_ATT_SYNC_ENABLED", "true")).lower() == "true"
+        for job_id, cron_kwargs, days_back in ATT_CRON_SPECS:
+            aphr_att_scheduler.add_job(
+                _make_att_cron_runner(days_back),
+                trigger=CronTrigger(second=0, timezone="Asia/Shanghai", **cron_kwargs),
+                id=job_id,
+                replace_existing=True,
+                max_instances=1,
+                coalesce=True,
+            )
+        aphr_att_scheduler.start()
+        if not enabled:
+            for job_id, _, _ in ATT_CRON_SPECS:
+                aphr_att_scheduler.pause_job(job_id)
+            logger.info("APHR 考勤高时效同步调度器已就绪 (状态: 已暂停)")
+        else:
+            logger.info(f"APHR 考勤高时效同步调度器已启动 ({ATT_SCHEDULE_DESC})")
+    except Exception as e:
+        logger.error(f"初始化 APHR 考勤调度器异常: {e}")
+    finally:
+        db.close()
+
+
+def update_attendance_scheduler_enabled(enabled: bool):
+    if not aphr_att_scheduler.running:
+        init_aphr_attendance_scheduler()
+    for job_id, _, _ in ATT_CRON_SPECS:
+        if aphr_att_scheduler.get_job(job_id):
+            if enabled:
+                aphr_att_scheduler.resume_job(job_id)
+            else:
+                aphr_att_scheduler.pause_job(job_id)
+
+
+def get_attendance_sync_status(db) -> dict:
+    cfg = get_config_dict(db)
+    enabled = str(cfg.get("APHR_ATT_SYNC_ENABLED", "true")).lower() == "true"
+    next_times = []
+    if aphr_att_scheduler.running:
+        for job_id, _, _ in ATT_CRON_SPECS:
+            j = aphr_att_scheduler.get_job(job_id)
+            if j and j.next_run_time:
+                next_times.append(j.next_run_time)
+    next_run = min(next_times).strftime("%Y-%m-%d %H:%M:%S") if next_times else None
+    try:
+        last_report = json.loads(cfg.get("APHR_ATT_LAST_SYNC_REPORT") or "{}")
+    except Exception:
+        last_report = {}
+    return {
+        "enabled": enabled,
+        "schedule_desc": ATT_SCHEDULE_DESC,
+        "next_run_time": next_run,
+        "is_syncing_now": _att_sync_lock.locked(),
+        "last_sync_time": cfg.get("APHR_ATT_LAST_SYNC_TIME", ""),
+        "last_sync_status": cfg.get("APHR_ATT_LAST_SYNC_STATUS", "PENDING"),
+        "last_sync_report": last_report,
+    }

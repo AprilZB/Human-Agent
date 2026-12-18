@@ -242,12 +242,24 @@ def get_order_confirmations(order_code):
     finally:
         db.close()
 
+def _get_current_report_user(db):
+    """复用 auth 模块统一解析当前登录 SysUser"""
+    from app.api.auth import _get_current_user_from_request
+    return _get_current_user_from_request(db)
+
+
 @report_bp.route("/overtime", methods=["GET"])
 def get_overtime_report():
+    from app.services.aphr_service import resolve_operator_personnel_scope
     db = SessionLocal()
     try:
         start_date = request.args.get('start_date')
         end_date = request.args.get('end_date')
+        req_ws = (request.args.get('workshop_code') or '').strip()
+
+        user = _get_current_report_user(db)
+        scope = resolve_operator_personnel_scope(db, user=user, requested_workshop=req_ws)
+        allowed_eids = scope.get("allowed_employee_ids")
 
         q = db.query(
             BizEmployeeAttendance.employee_id,
@@ -257,19 +269,28 @@ def get_overtime_report():
             BaseEmployee, BizEmployeeAttendance.employee_id == BaseEmployee.employee_id
         )
 
+        # 严格按当前登录人权限范围隔离（班组长仅看所属/管辖车间，车间经理看下辖车间，绝不泄露全公司）
+        if allowed_eids is not None:
+            if not allowed_eids:
+                return jsonify([])
+            q = q.filter(BizEmployeeAttendance.employee_id.in_(list(allowed_eids)))
+        else:
+            # 管理员/全厂视角默认仅展示正式生产车间人员
+            q = q.filter(BaseEmployee.workshop_code.isnot(None), BaseEmployee.workshop_code != '')
+
         if start_date:
             q = q.filter(BizEmployeeAttendance.attendance_date >= start_date)
         if end_date:
             q = q.filter(BizEmployeeAttendance.attendance_date <= end_date)
         
-        q = q.group_by(BizEmployeeAttendance.employee_id, BaseEmployee.name)
+        q = q.group_by(BizEmployeeAttendance.employee_id, BaseEmployee.name).order_by(BizEmployeeAttendance.employee_id.asc())
         
         res = []
         for row in q.all():
             res.append({
                 "employee_id": row[0],
                 "employee_name": row[1] or 'Unknown',
-                "total_overtime": float(row[2]) if row[2] else 0.0
+                "total_overtime": round(float(row[2]), 2) if row[2] else 0.0
             })
         return jsonify(res)
     finally:
@@ -277,8 +298,16 @@ def get_overtime_report():
 
 @report_bp.route("/overtime/<employee_id>", methods=["GET"])
 def get_employee_overtime_detail(employee_id):
+    from app.services.aphr_service import resolve_operator_personnel_scope
     db = SessionLocal()
     try:
+        user = _get_current_report_user(db)
+        if user:
+            scope = resolve_operator_personnel_scope(db, user=user)
+            allowed_eids = scope.get("allowed_employee_ids")
+            if allowed_eids is not None and employee_id not in allowed_eids:
+                return jsonify({"error": "无权查看其他车间或非管辖人员的考勤加班明细"}), 403
+
         confs = db.query(BizEmployeeAttendance).filter(
             BizEmployeeAttendance.employee_id == employee_id
         ).order_by(BizEmployeeAttendance.attendance_date.desc()).all()
