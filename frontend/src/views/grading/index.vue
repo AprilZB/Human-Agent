@@ -47,7 +47,7 @@
         </div>
       </template>
 
-      <!-- Excel-like Table -->
+      <!-- Excel-like Table (横向一页自适应，无横向滚动条) -->
       <el-table size="small" 
         :data="employees" 
         border 
@@ -56,13 +56,13 @@
         height="100%"
         class="excel-table"
       >
-        <el-table-column prop="employee_id" label="工号" width="105" fixed />
-        <el-table-column prop="employee_name" label="姓名" width="80" fixed />
+        <el-table-column prop="employee_id" label="工号" width="76" />
+        <el-table-column prop="employee_name" label="姓名" width="56" show-overflow-tooltip />
         
         <el-table-column 
           v-for="day in daysInMonth" 
           :key="day" 
-          width="50"
+          min-width="26"
           align="center"
           :class-name="getColumnClassName(day)"
           :label-class-name="getHeaderClassName(day)"
@@ -70,9 +70,11 @@
           <template #header>
             <div class="col-header-box" :title="getDateTooltip(day)">
               <div class="header-day-num">{{ day }}</div>
-              <div class="header-weekday">{{ getWeekdayText(day) }}</div>
-              <span v-if="isToday(day)" class="header-badge badge-today">今</span>
-              <span v-else-if="isHoliday(day)" class="header-badge badge-holiday">休</span>
+              <div class="header-weekday">
+                <span>{{ getShortWeekdayText(day) }}</span>
+                <span v-if="isToday(day)" class="header-badge badge-today">今</span>
+                <span v-else-if="isHoliday(day)" class="header-badge badge-holiday">休</span>
+              </div>
             </div>
           </template>
           <template #default="scope">
@@ -86,17 +88,16 @@
 
         <!-- 月度分数列：计算当月合计分数 + 80，有可能超过100分 -->
         <el-table-column 
-          label="月度分数" 
-          width="100" 
+          label="月分" 
+          width="58" 
           align="center" 
-          fixed="right"
         >
           <template #default="scope">
             <el-tag 
               :type="getMonthlyScore(scope.row) >= 100 ? 'primary' : (getMonthlyScore(scope.row) >= 80 ? 'success' : 'danger')"
               size="small"
               effect="dark"
-              style="font-weight: bold; font-size: 13px; min-width: 48px;"
+              style="font-weight: bold; font-size: 12px; min-width: 40px; padding: 0 4px;"
             >
               {{ getMonthlyScore(scope.row) }}
             </el-tag>
@@ -129,10 +130,11 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
 import axios from 'axios'
+import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox, ElLoading } from 'element-plus'
 import { useUserStore } from '@/store/user'
 
-const selectedMonth = ref('2026-09')
+const selectedMonth = ref(dayjs().format('YYYY-MM'))
 const employees = ref<any[]>([])
 const loading = ref(false)
 
@@ -141,6 +143,7 @@ const currentRow = ref<any>(null)
 const currentDay = ref<number>(1)
 
 const weekDays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+const shortWeekDays = ['日', '一', '二', '三', '四', '五', '六']
 
 // 常见法定节假日配置
 const holidays: Record<string, string> = {
@@ -176,14 +179,12 @@ const daysInMonth = computed(() => {
   return Array.from({ length: days }, (_, i) => i + 1)
 })
 
-// 判断基准当天：若是2026-09则取业务基准日24日，若为当前系统所在月份则取真实今天，否则该月无当天
+// 判断基准当天：仅当前系统所在月份取真实今天，否则该月无当天
 const getTodayDay = () => {
   if (!selectedMonth.value) return -1
   const now = new Date()
   const realYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
-  if (selectedMonth.value === '2026-09') {
-    return 24 // 系统演示与业务测试基准日 (2026-09-24)
-  } else if (selectedMonth.value === realYearMonth) {
+  if (selectedMonth.value === realYearMonth) {
     return now.getDate()
   }
   return -1
@@ -227,6 +228,10 @@ const getDayOfWeek = (day: number) => {
 
 const getWeekdayText = (day: number) => {
   return weekDays[getDayOfWeek(day)]
+}
+
+const getShortWeekdayText = (day: number) => {
+  return shortWeekDays[getDayOfWeek(day)]
 }
 
 const isWeekend = (day: number) => {
@@ -456,22 +461,22 @@ onMounted(() => {
 <style scoped>
 .flex-between { display: flex; justify-content: space-between; align-items: center; }
 .header-left { display: flex; align-items: center; flex-wrap: wrap; gap: 15px; }
-.page-title { font-weight: bold; font-size: 16px; color: #303133; }
+.page-title { font-weight: bold; font-size: 15px; font-style: italic; color: #00f0ff; }
 .header-actions { display: flex; align-items: center; }
 .inline-upload { display: inline-flex; vertical-align: middle; }
 .mr-10 { margin-right: 10px; }
 
-/* Legend Bar */
+/* Legend Bar - Deep Cyber Tech */
 .legend-bar {
   display: inline-flex;
   align-items: center;
   gap: 14px;
-  padding: 3px 10px;
-  background-color: #f8f9fa;
-  border: 1px solid #e4e7ed;
+  padding: 4px 12px;
+  background-color: rgba(8, 28, 66, 0.85);
+  border: 1px solid #1e4b94;
   border-radius: 4px;
   font-size: 12px;
-  color: #606266;
+  color: #cbd5e1;
 }
 .legend-item {
   display: inline-flex;
@@ -490,7 +495,7 @@ onMounted(() => {
   display: inline-block;
   width: 14px;
   height: 4px;
-  background-color: #409eff;
+  background-color: #00f0ff;
   border-radius: 2px;
 }
 .legend-color-box {
@@ -500,8 +505,8 @@ onMounted(() => {
   border-radius: 2px;
 }
 .bg-weekend {
-  background-color: #fdf6ec;
-  border: 1px solid #e6a23c;
+  background-color: rgba(245, 158, 11, 0.28);
+  border: 1px solid #f59e0b;
 }
 
 /* Col Header Box */
@@ -520,20 +525,21 @@ onMounted(() => {
   font-size: 13px;
   font-weight: 700;
   line-height: 1.1;
+  color: #e2e8f0;
 }
 .header-weekday {
-  font-size: 11px;
+  font-size: 10px;
   line-height: 1.1;
   margin-top: 2px;
-  color: #909399;
+  color: #93c5fd;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
 .header-badge {
-  position: absolute;
-  top: 1px;
-  right: 1px;
-  font-size: 10px;
-  line-height: 12px;
-  height: 12px;
+  font-size: 9px;
+  line-height: 11px;
+  height: 11px;
   padding: 0 2px;
   border-radius: 2px;
   font-weight: bold;
@@ -544,17 +550,15 @@ onMounted(() => {
   white-space: nowrap;
 }
 .badge-today {
-  background-color: #ffffff;
-  color: #409eff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  background-color: #03091a;
+  color: #00f0ff;
+  border: 1px solid #00f0ff;
 }
 .badge-holiday {
-  background-color: #f56c6c;
+  background-color: #ef4444;
   color: #ffffff;
-  box-shadow: 0 1px 2px rgba(245, 108, 108, 0.4);
 }
 
-/* Ensure cell does not clip the header content */
 :deep(.excel-table th.col-day-th) {
   padding: 2px 0 !important;
   transition: all 0.2s ease;
@@ -568,11 +572,11 @@ onMounted(() => {
   line-height: normal !important;
 }
 
-/* Today (Highest priority for th) */
+/* Today */
 :deep(.excel-table th.th-today) {
-  background: #409eff !important;
+  background: linear-gradient(180deg, #0088ff, #0055aa) !important;
   color: #ffffff !important;
-  border-bottom: 2px solid #1d68c9 !important;
+  border-bottom: 2px solid #00f0ff !important;
 }
 :deep(.excel-table th.th-today .header-day-num) {
   color: #ffffff !important;
@@ -580,76 +584,66 @@ onMounted(() => {
   font-size: 14px;
 }
 :deep(.excel-table th.th-today .header-weekday) {
-  color: #e6f1fc !important;
+  color: #e0f2fe !important;
   font-weight: 600;
 }
 
-/* Current Week (Top blue border for all days in week) */
+/* Current Week */
 :deep(.excel-table th.th-current-week) {
-  border-top: 3px solid #409eff !important;
+  border-top: 3px solid #00f0ff !important;
 }
 :deep(.excel-table th.th-current-week:not(.th-today):not(.th-holiday):not(.th-weekend)) {
-  background-color: #ecf5ff !important;
+  background-color: rgba(0, 168, 255, 0.22) !important;
 }
 :deep(.excel-table th.th-current-week:not(.th-today):not(.th-holiday):not(.th-weekend) .header-weekday) {
-  color: #409eff !important;
+  color: #00f0ff !important;
   font-weight: 600;
 }
 
 /* Holiday Header */
 :deep(.excel-table th.th-holiday:not(.th-today)) {
-  background-color: #fef0f0 !important;
+  background-color: rgba(239, 68, 68, 0.22) !important;
 }
-:deep(.excel-table th.th-holiday:not(.th-today) .header-day-num) {
-  color: #f56c6c !important;
-  font-weight: 700;
-}
+:deep(.excel-table th.th-holiday:not(.th-today) .header-day-num),
 :deep(.excel-table th.th-holiday:not(.th-today) .header-weekday) {
-  color: #f56c6c !important;
-  font-weight: 600;
+  color: #fca5a5 !important;
+  font-weight: 700;
 }
 
 /* Weekend Header */
 :deep(.excel-table th.th-weekend:not(.th-today):not(.th-holiday)) {
-  background-color: #fdf6ec !important;
+  background-color: rgba(245, 158, 11, 0.18) !important;
 }
-:deep(.excel-table th.th-weekend:not(.th-today):not(.th-holiday) .header-day-num) {
-  color: #d97706 !important;
+:deep(.excel-table th.th-weekend:not(.th-today):not(.th-holiday) .header-day-num),
+:deep(.excel-table th.th-weekend:not(.th-today):not(.th-holiday) .header-weekday) {
+  color: #fcd34d !important;
   font-weight: 700;
 }
-:deep(.excel-table th.th-weekend:not(.th-today):not(.th-holiday) .header-weekday) {
-  color: #d97706 !important;
-  font-weight: 600;
-}
 
-/* Table Body Cells (td) Custom Colors */
+/* Table Body Cells */
 :deep(.excel-table td.col-day-td) {
   padding: 3px 0 !important;
 }
 
-/* Today Column Cells */
 :deep(.excel-table td.td-today) {
-  background-color: #f0f7ff !important;
-  border-left: 1px solid #c6e2ff !important;
-  border-right: 1px solid #c6e2ff !important;
+  background-color: rgba(0, 168, 255, 0.16) !important;
+  border-left: 1px solid #00d4ff !important;
+  border-right: 1px solid #00d4ff !important;
 }
 :deep(.excel-table td.td-today .grade-cell) {
-  font-weight: 600;
+  font-weight: 700;
 }
 
-/* Current Week Cells */
 :deep(.excel-table td.td-current-week:not(.td-today):not(.td-holiday):not(.td-weekend)) {
-  background-color: #fafcff;
+  background-color: rgba(14, 42, 92, 0.32) !important;
 }
 
-/* Holiday Cells */
 :deep(.excel-table td.td-holiday:not(.td-today)) {
-  background-color: #fef8f8;
+  background-color: rgba(127, 29, 29, 0.22) !important;
 }
 
-/* Weekend Cells */
 :deep(.excel-table td.td-weekend:not(.td-today):not(.td-holiday)) {
-  background-color: #fdfcf9;
+  background-color: rgba(120, 53, 15, 0.18) !important;
 }
 
 .grade-cell {
@@ -658,14 +652,14 @@ onMounted(() => {
   border-radius: 4px;
 }
 .grade-cell:hover {
-  background-color: #e8f4ff;
+  background-color: rgba(0, 212, 255, 0.24);
 }
-.color-danger { color: #F56C6C; }
-.color-warning { color: #E6A23C; }
-.color-success { color: #67C23A; }
-.color-primary { color: #409EFF; }
-.color-info { color: #909399; }
-.color-muted { color: #C0C4CC; }
+.color-danger { color: #f87171; }
+.color-warning { color: #fbbf24; }
+.color-success { color: #4ade80; }
+.color-primary { color: #00f0ff; }
+.color-info { color: #cbd5e1; }
+.color-muted { color: #64748b; }
 .fw-bold { font-weight: bold; }
 .quick-grade-btns {
   display: flex;
@@ -678,23 +672,29 @@ onMounted(() => {
 }
 
 .grading-container {
-  height: calc(100vh - 120px);
+  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 .grading-card {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 :deep(.grading-card .el-card__body) {
   flex: 1;
+  min-height: 0;
   padding: 0;
   overflow: hidden;
 }
 .excel-table {
-  font-size: 12px;
+  font-size: 11.5px;
   width: 100%;
   height: 100%;
+}
+:deep(.excel-table .cell) {
+  padding: 0 2px !important;
 }
 </style>

@@ -2,7 +2,27 @@
   <div class="settings-container">
     <el-card shadow="hover" class="settings-card">
       <el-tabs v-model="activeTab" @tab-change="handleTabChange">
-        <!-- Tab 1: APHR 人事系统对接与同步 (优先突出) -->
+        <!-- Tab 0: 用户与角色权限管理 -->
+        <el-tab-pane label="用户与角色管理" name="users_roles">
+          <UserRoleManagement />
+        </el-tab-pane>
+
+        <!-- Tab 1: SAP 数据中台同步管控 -->
+        <el-tab-pane label="SAP 中台数据同步" name="sap_sync">
+          <SapSyncPanel />
+        </el-tab-pane>
+
+        <!-- Tab 1b: 统一异常预警中心 -->
+        <el-tab-pane label="异常预警中心" name="alert_center">
+          <AlertWarningPanel />
+        </el-tab-pane>
+
+        <!-- Tab 1c: 出勤日报与邮件推送 -->
+        <el-tab-pane label="出勤日报与邮件推送" name="attendance_email">
+          <AttendanceEmailPanel />
+        </el-tab-pane>
+
+        <!-- Tab 2: APHR 人事系统对接与同步 -->
         <el-tab-pane label="人事系统 (APHR) 对接与同步" name="aphr">
           <!-- 顶部状态卡片行 -->
           <el-row :gutter="16" class="mb-16">
@@ -52,8 +72,8 @@
                     <el-switch v-model="aphrForm.APHR_SYNC_ENABLED" active-text="开启" inactive-text="关闭" @change="handleSaveConfig(false)" />
                   </div>
                   <div class="metric-item">
-                    <span class="metric-label">同步周期：</span>
-                    <span class="metric-val">每 {{ aphrForm.APHR_SYNC_INTERVAL_MIN }} 分钟</span>
+                    <span class="metric-label">同步策略：</span>
+                    <span class="metric-val">每天 {{ aphrForm.APHR_DAILY_SYNC_TIME }} 定时同步（含上岗证技能）</span>
                   </div>
                   <div class="metric-item">
                     <span class="metric-label">下次自动同步：</span>
@@ -127,15 +147,15 @@
                   </el-form-item>
                 </el-col>
                 <el-col :span="6">
-                  <el-form-item label="定时同步周期">
-                    <el-select v-model="aphrForm.APHR_SYNC_INTERVAL_MIN" placeholder="选择周期" style="width: 100%">
-                      <el-option label="每 15 分钟" value="15" />
-                      <el-option label="每 30 分钟" value="30" />
-                      <el-option label="每 60 分钟 (推荐)" value="60" />
-                      <el-option label="每 2 小时" value="120" />
-                      <el-option label="每 12 小时" value="720" />
-                      <el-option label="每天一次 (24 小时)" value="1440" />
-                    </el-select>
+                  <el-form-item label="每日同步时间">
+                    <el-time-select
+                      v-model="aphrForm.APHR_DAILY_SYNC_TIME"
+                      start="00:00"
+                      step="00:30"
+                      end="23:30"
+                      placeholder="每天定时同步时间"
+                      style="width: 100%"
+                    />
                   </el-form-item>
                 </el-col>
               </el-row>
@@ -170,16 +190,32 @@
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column prop="direct_manager_name" label="直属上级" width="110">
+              <el-table-column prop="direct_manager_name" label="直属上级" width="105">
                 <template #default="scope">
                   <span>{{ scope.row.direct_manager_name || '-' }}</span>
                 </template>
               </el-table-column>
-              <el-table-column prop="workshop_code" label="所属车间" width="110">
+              <el-table-column prop="department_head_name" label="部门负责人" width="110">
                 <template #default="scope">
-                  <el-tag size="small" :type="scope.row.workshop_code ? 'success' : 'info'">
-                    {{ scope.row.workshop_code || '未设置' }}
+                  <el-tag v-if="scope.row.department_head_name && scope.row.department_head_name !== '无'" size="small" type="warning" effect="plain">
+                    {{ scope.row.department_head_name }}
                   </el-tag>
+                  <span v-else style="color: #909399">-</span>
+                </template>
+              </el-table-column>
+              <el-table-column prop="workshop_code" label="所属车间" width="145" show-overflow-tooltip>
+                <template #default="scope">
+                  <template v-if="scope.row.workshop_code">
+                    <el-tag
+                      v-for="ws in String(scope.row.workshop_code).split(',').filter(Boolean)"
+                      :key="ws"
+                      size="small"
+                      type="success"
+                      class="mr-5"
+                      style="margin-bottom: 2px;"
+                    >{{ ws }}</el-tag>
+                  </template>
+                  <span v-else style="color: #909399; font-size: 12px">-</span>
                 </template>
               </el-table-column>
               <el-table-column prop="health_cert_status" label="健康证状态" width="110" align="center">
@@ -191,15 +227,49 @@
               </el-table-column>
               <el-table-column prop="work_cert_status" label="上岗证状态" width="110" align="center">
                 <template #default="scope">
-                  <el-tag size="small" :type="scope.row.work_cert_status === '有效' ? 'success' : 'warning'">
+                  <el-tag size="small" :type="scope.row.work_cert_status === '有效' ? 'success' : (scope.row.work_cert_status === '过期' ? 'danger' : 'info')">
                     {{ scope.row.work_cert_status || '无上岗证' }}
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column prop="skills" label="技能矩阵" min-width="140">
+              <el-table-column prop="skill_details" label="上岗证技能（本系统岗位名称 / 岗位性质）" min-width="280">
                 <template #default="scope">
-                  <el-tag v-for="s in scope.row.skills" :key="s" size="small" class="mr-5">{{ s }}</el-tag>
-                  <span v-if="!scope.row.skills || scope.row.skills.length === 0" style="color: #909399; font-size: 12px">-</span>
+                  <template v-if="scope.row.skill_details && scope.row.skill_details.length > 0">
+                    <template v-if="groupSkillsByWorkshop(scope.row.skill_details).length <= 1">
+                      <el-tag
+                        v-for="(sk, idx) in scope.row.skill_details"
+                        :key="`${sk.workshop_name}-${sk.position_name}-${idx}`"
+                        size="small"
+                        :type="sk.position_nature === '关键' ? 'danger' : 'primary'"
+                        effect="plain"
+                        class="mr-5"
+                        style="margin-bottom: 4px;"
+                      >
+                        {{ sk.position_name }} · {{ sk.position_nature }}
+                      </el-tag>
+                    </template>
+                    <div v-else class="multi-ws-skill-groups">
+                      <div
+                        v-for="grp in groupSkillsByWorkshop(scope.row.skill_details)"
+                        :key="grp.workshop"
+                        class="ws-skill-row"
+                      >
+                        <el-tag size="small" type="success" class="mr-5 ws-group-label">{{ grp.workshop || '未指定车间' }}</el-tag>
+                        <el-tag
+                          v-for="(sk, idx) in grp.skills"
+                          :key="`${grp.workshop}-${sk.position_name}-${idx}`"
+                          size="small"
+                          :type="sk.position_nature === '关键' ? 'danger' : 'primary'"
+                          effect="plain"
+                          class="mr-5"
+                          style="margin-bottom: 3px;"
+                        >
+                          {{ sk.position_name }} · {{ sk.position_nature }}
+                        </el-tag>
+                      </div>
+                    </div>
+                  </template>
+                  <span v-else style="color: #909399; font-size: 12px">无技能</span>
                 </template>
               </el-table-column>
               <el-table-column prop="created_at" label="入库/同步时间" width="170" />
@@ -254,7 +324,28 @@
           </el-table>
         </el-tab-pane>
         <!-- Tab 4: 钉钉工作通知对接与测试 -->
-        <el-tab-pane label="钉钉工作通知对接与测试" name="dingtalk">
+        <el-tab-pane label="钉钉工作通知与异常流程" name="dingtalk">
+          <!-- 生产异常流程同步与知识库归档管控卡片 -->
+          <el-card shadow="never" class="mb-16">
+            <template #header>
+              <div class="card-header-flex">
+                <span class="font-bold">钉钉《生产异常汇报》流程同步 & 走马灯 / 知识库自动归档（每 1 小时自动同步）</span>
+                <div>
+                  <el-button size="small" type="success" :loading="dtAnomSyncing" @click="triggerDtAnomSync('incremental')">立即增量同步</el-button>
+                  <el-button size="small" type="warning" plain :loading="dtAnomSyncing" @click="triggerDtAnomSync('full')">全量重算归档</el-button>
+                  <el-button size="small" plain @click="fetchDtAnomStatus">刷新统计</el-button>
+                </div>
+              </div>
+            </template>
+            <el-row :gutter="16">
+              <el-col :span="4"><div class="metric-item"><span class="metric-label">累计同步流程：</span><b class="text-blue">{{ dtAnomStatus.local_total }} 条</b></div></el-col>
+              <el-col :span="4"><div class="metric-item"><span class="metric-label">处理中(RUNNING)：</span><b style="color:#E6A23C">{{ dtAnomStatus.running_total }} 条</b></div></el-col>
+              <el-col :span="4"><div class="metric-item"><span class="metric-label">走马灯活跃(7天+滞留)：</span><b style="color:#F56C6C">{{ dtAnomStatus.marquee_active_count }} 条</b></div></el-col>
+              <el-col :span="5"><div class="metric-item"><span class="metric-label">已归档知识库(06目录)：</span><b class="text-green">{{ dtAnomStatus.kb_archived_total }} 篇</b></div></el-col>
+              <el-col :span="7"><div class="metric-item"><span class="metric-label">下次自动同步：</span><span class="text-gray">{{ dtAnomStatus.next_run_time || '每小时整点' }}</span></div></el-col>
+            </el-row>
+          </el-card>
+
           <!-- 顶部状态卡片行 -->
           <el-row :gutter="16" class="mb-16">
             <el-col :span="8">
@@ -446,6 +537,202 @@
             </el-table>
           </el-card>
         </el-tab-pane>
+
+        <!-- Tab 5: AI 大模型配置 (vLLM) —— 仅后台管理员/厂长可切换，普通用户不可更改 -->
+        <el-tab-pane label="AI 大模型配置 (vLLM)" name="llm">
+          <el-alert
+            type="info"
+            :closable="false"
+            show-icon
+            class="mb-16"
+            title="后台统一控制大模型推理引擎（普通看板用户及班组长/车间经理无权更改，默认启用 14B 模型）"
+          />
+
+          <el-row :gutter="16" class="mb-16">
+            <el-col :span="10">
+              <el-card shadow="never" class="status-card">
+                <template #header>
+                  <div class="card-header-flex">
+                    <span class="font-bold">当前全局生效模型</span>
+                    <el-tag :type="llmTestStatus.tested ? (llmTestStatus.success ? 'success' : 'danger') : 'primary'" size="small">
+                      {{ llmTestStatus.tested ? (llmTestStatus.success ? '直连可用' : '连接异常') : '已启用' }}
+                    </el-tag>
+                  </div>
+                </template>
+                <div class="status-metric">
+                  <div class="metric-item">
+                    <span class="metric-label">模型档位：</span>
+                    <span class="metric-val font-bold" style="color:#00f0ff;">{{ llmForm.active_profile }}</span>
+                  </div>
+                  <div class="metric-item">
+                    <span class="metric-label">模型 ID：</span>
+                    <span class="metric-val">{{ llmForm.model_name }}</span>
+                  </div>
+                  <div class="metric-item">
+                    <span class="metric-label">API 地址：</span>
+                    <span class="metric-val text-ellipsis" :title="llmForm.api_base">{{ llmForm.api_base }}</span>
+                  </div>
+                  <div class="metric-item">
+                    <span class="metric-label">最近测试延迟：</span>
+                    <span class="metric-val">{{ llmTestStatus.tested && llmTestStatus.success ? `${llmTestStatus.latency_ms} ms` : '-' }}</span>
+                  </div>
+                  <div class="metric-item" v-if="llmTestStatus.reply_preview">
+                    <span class="metric-label">模型响应示例：</span>
+                    <span class="metric-val text-green">{{ llmTestStatus.reply_preview }}</span>
+                  </div>
+                </div>
+                <div class="card-actions">
+                  <el-button type="primary" plain size="small" :loading="llmTestLoading" @click="handleTestLlm">测试模型连通</el-button>
+                </div>
+              </el-card>
+            </el-col>
+
+            <el-col :span="14">
+              <el-card shadow="never" class="status-card">
+                <template #header>
+                  <div class="card-header-flex">
+                    <span class="font-bold">切换默认大模型 (仅后台管理员/厂长可操作)</span>
+                    <el-button type="primary" size="small" :loading="llmSaveLoading" @click="handleSaveLlm">保存并全局生效</el-button>
+                  </div>
+                </template>
+
+                <el-form label-width="110px">
+                  <el-form-item label="快捷模型选择">
+                    <el-radio-group v-model="llmForm.active_profile" @change="onPresetChange" class="llm-preset-group">
+                      <el-radio
+                        v-for="p in llmPresets"
+                        :key="p.key"
+                        :value="p.key"
+                        border
+                        class="llm-preset-radio"
+                      >
+                        <div class="font-bold">{{ p.label }}</div>
+                        <div class="preset-desc">{{ p.description }}</div>
+                      </el-radio>
+                    </el-radio-group>
+                  </el-form-item>
+                  <el-row :gutter="12">
+                    <el-col :span="14">
+                      <el-form-item label="vLLM API 地址">
+                        <el-input v-model="llmForm.api_base" placeholder="http://10.11.68.243:8001/v1" />
+                      </el-form-item>
+                    </el-col>
+                    <el-col :span="10">
+                      <el-form-item label="模型 ID">
+                        <el-input v-model="llmForm.model_name" placeholder="qwen2.5-14b" />
+                      </el-form-item>
+                    </el-col>
+                  </el-row>
+                </el-form>
+              </el-card>
+            </el-col>
+          </el-row>
+
+          <!-- 下部：全场景大模型提示词全景清单与多次运行迭代调优工作台 -->
+          <LlmPromptManager ref="promptManagerRef" />
+        </el-tab-pane>
+
+        <!-- Tab 6: 知识库底座配置 (MinIO / OCR / Dify RAG) -->
+        <el-tab-pane label="知识库底座 (MinIO / OCR / Dify)" name="kb_infra">
+          <div class="header" style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:#93c5fd;font-size:13px;">
+              统一配置 10 万级知识库的对象存储（MinIO）、图文识别（PaddleOCR）与向量检索引擎（Dify RAG）
+            </span>
+            <el-button type="primary" size="small" :loading="kbInfraSaveLoading" @click="handleSaveKbInfra">
+              保存全部底座配置
+            </el-button>
+          </div>
+
+          <el-row :gutter="16">
+            <!-- MinIO -->
+            <el-col :span="8">
+              <el-card shadow="never" class="status-card">
+                <template #header>
+                  <div class="card-header-flex">
+                    <span class="font-bold">1. MinIO 对象存储</span>
+                    <el-switch v-model="kbInfraForm.MINIO_ENABLED" active-text="启用" inactive-text="本地回退" />
+                  </div>
+                </template>
+                <el-form label-position="top" size="small">
+                  <el-form-item label="MinIO S3 API 地址 (Endpoint)">
+                    <el-input v-model="kbInfraForm.MINIO_ENDPOINT" placeholder="如 10.11.100.244:9000" />
+                  </el-form-item>
+                  <el-form-item label="存储桶名称 (Bucket)">
+                    <el-input v-model="kbInfraForm.MINIO_BUCKET" placeholder="accupath" />
+                  </el-form-item>
+                  <el-form-item label="目录前缀 (Prefix)">
+                    <el-input v-model="kbInfraForm.MINIO_PREFIX" placeholder="human-agent/knowledge-base" />
+                  </el-form-item>
+                  <el-form-item label="Access Key">
+                    <el-input v-model="kbInfraForm.MINIO_ACCESS_KEY" placeholder="admin" />
+                  </el-form-item>
+                  <el-form-item label="Secret Key">
+                    <el-input v-model="kbInfraForm.MINIO_SECRET_KEY" type="password" show-password placeholder="MinIO 密钥" />
+                  </el-form-item>
+                </el-form>
+                <div class="card-actions">
+                  <el-button type="primary" plain size="small" :loading="kbTestLoading.minio" @click="handleTestKbInfra('minio')">
+                    测试 MinIO 连通
+                  </el-button>
+                </div>
+              </el-card>
+            </el-col>
+
+            <!-- PaddleOCR -->
+            <el-col :span="8">
+              <el-card shadow="never" class="status-card">
+                <template #header>
+                  <div class="card-header-flex">
+                    <span class="font-bold">2. 本地 PaddleOCR 服务</span>
+                    <el-switch v-model="kbInfraForm.OCR_ENABLED" active-text="启用" inactive-text="关闭" />
+                  </div>
+                </template>
+                <el-form label-position="top" size="small">
+                  <el-form-item label="PaddleOCR 识别接口地址">
+                    <el-input v-model="kbInfraForm.OCR_SERVICE_URL" placeholder="http://10.11.100.238:8081/ocr" />
+                  </el-form-item>
+                  <div style="font-size:12px;color:#93c5fd;line-height:1.6;margin-top:8px;">
+                    • 自动支持现场不良图、设备点检图（`fileType=1`）与扫描版 PDF（`fileType=0`）。<br/>
+                    • 识别结果自动写入知识文档索引，供全文与 Dify RAG 检索。
+                  </div>
+                </el-form>
+                <div class="card-actions">
+                  <el-button type="success" plain size="small" :loading="kbTestLoading.ocr" @click="handleTestKbInfra('ocr')">
+                    测试 OCR 连通
+                  </el-button>
+                </div>
+              </el-card>
+            </el-col>
+
+            <!-- Dify RAG -->
+            <el-col :span="8">
+              <el-card shadow="never" class="status-card">
+                <template #header>
+                  <div class="card-header-flex">
+                    <span class="font-bold">3. Dify RAG 向量知识库</span>
+                    <el-switch v-model="kbInfraForm.DIFY_RAG_ENABLED" active-text="启用" inactive-text="本地SQL" />
+                  </div>
+                </template>
+                <el-form label-position="top" size="small">
+                  <el-form-item label="Dify 服务地址">
+                    <el-input v-model="kbInfraForm.DIFY_BASE_URL" placeholder="http://10.11.100.155:8082" />
+                  </el-form-item>
+                  <el-form-item label="共享知识库 Dataset ID">
+                    <el-input v-model="kbInfraForm.DIFY_DATASET_ID" placeholder="在 Dify 知识库 URL 中复制" />
+                  </el-form-item>
+                  <el-form-item label="Dataset API Key">
+                    <el-input v-model="kbInfraForm.DIFY_DATASET_API_KEY" type="password" show-password placeholder="dataset-xxxxxx" />
+                  </el-form-item>
+                </el-form>
+                <div class="card-actions">
+                  <el-button type="warning" plain size="small" :loading="kbTestLoading.dify" @click="handleTestKbInfra('dify')">
+                    测试 Dify 连通
+                  </el-button>
+                </div>
+              </el-card>
+            </el-col>
+          </el-row>
+        </el-tab-pane>
       </el-tabs>
     </el-card>
 
@@ -489,8 +776,16 @@
 import { ref, reactive, onMounted } from 'vue'
 import axios from 'axios'
 import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
+import { useUserStore } from '@/store/user'
+import UserRoleManagement from './UserRoleManagement.vue'
+import SapSyncPanel from './SapSyncPanel.vue'
+import AlertWarningPanel from './AlertWarningPanel.vue'
+import AttendanceEmailPanel from './AttendanceEmailPanel.vue'
+import LlmPromptManager from './LlmPromptManager.vue'
 
-const activeTab = ref('aphr')
+const userStore = useUserStore()
+const promptManagerRef = ref<InstanceType<typeof LlmPromptManager> | null>(null)
+const activeTab = ref('users_roles')
 const loading = ref(false)
 
 // ================= APHR 人事系统对接 =================
@@ -499,7 +794,8 @@ const aphrForm = reactive({
   APHR_USERNAME: 'admin',
   APHR_PASSWORD: 'admin123',
   APHR_SYNC_ENABLED: true,
-  APHR_SYNC_INTERVAL_MIN: '60',
+  APHR_SYNC_INTERVAL_MIN: '1440',
+  APHR_DAILY_SYNC_TIME: '06:30',
   APHR_LAST_SYNC_TIME: '',
   APHR_LAST_SYNC_STATUS: 'PENDING'
 })
@@ -526,6 +822,17 @@ const empKeyword = ref('')
 const empStatusFilter = ref('')
 const empLoading = ref(false)
 
+const groupSkillsByWorkshop = (details: any[]) => {
+  if (!Array.isArray(details) || details.length === 0) return []
+  const map = new Map<string, any[]>()
+  for (const sk of details) {
+    const ws = sk.workshop_name || ''
+    if (!map.has(ws)) map.set(ws, [])
+    map.get(ws)!.push(sk)
+  }
+  return Array.from(map.entries()).map(([workshop, skills]) => ({ workshop, skills }))
+}
+
 const fetchAphrConfig = async () => {
   try {
     const res = await axios.get('/api/v1/aphr/config')
@@ -534,7 +841,8 @@ const fetchAphrConfig = async () => {
     aphrForm.APHR_USERNAME = cfg.APHR_USERNAME || 'admin'
     aphrForm.APHR_PASSWORD = cfg.APHR_PASSWORD || 'admin123'
     aphrForm.APHR_SYNC_ENABLED = String(cfg.APHR_SYNC_ENABLED).toLowerCase() === 'true'
-    aphrForm.APHR_SYNC_INTERVAL_MIN = String(cfg.APHR_SYNC_INTERVAL_MIN || '60')
+    aphrForm.APHR_SYNC_INTERVAL_MIN = String(cfg.APHR_SYNC_INTERVAL_MIN || '1440')
+    aphrForm.APHR_DAILY_SYNC_TIME = String(cfg.APHR_DAILY_SYNC_TIME || '06:30')
     aphrForm.APHR_LAST_SYNC_TIME = cfg.APHR_LAST_SYNC_TIME || ''
     aphrForm.APHR_LAST_SYNC_STATUS = cfg.APHR_LAST_SYNC_STATUS || ''
     
@@ -616,6 +924,7 @@ const handleManualSync = async () => {
       `<b>抓取员工总数:</b> ${res.data.total_fetched || 0} 人<br/>` +
       `<b>本地新增人数:</b> <span style="color: green">${res.data.inserted || 0}</span> 人<br/>` +
       `<b>本地更新人数:</b> <span style="color: #409EFF">${res.data.updated || 0}</span> 人<br/>` +
+      `<b>有效上岗证技能:</b> <span style="color: #E6A23C">${res.data.skills_synced_rows || 0}</span> 条（覆盖 ${res.data.employees_with_skills || 0} 人，其中跨多车间 ${res.data.multi_workshop_employees || 0} 人）<br/>` +
       `<b>同步耗时:</b> ${res.data.duration_sec || 0} 秒`,
       'APHR 员工数据同步报告',
       { dangerouslyUseHTMLString: true, type: 'success' }
@@ -672,12 +981,14 @@ const fetchConfigs = async () => {
 
 const saveConfig = async (row: any) => {
   try {
-    await axios.put('/api/v1/configs/' + row.config_key, {
-      config_value: row.config_value
-    })
+    await axios.put(
+      '/api/v1/configs/' + row.config_key,
+      { config_value: row.config_value },
+      { headers: { 'X-User-Role': userStore.userInfo?.role || '' } }
+    )
     ElMessage.success('保存成功')
-  } catch (error) {
-    ElMessage.error('保存失败')
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.error || '保存失败')
   }
 }
 
@@ -766,6 +1077,43 @@ const dtSendForm = reactive({
 const resolvedUser = ref<any>(null)
 const userResolveLoading = ref(false)
 const dtSending = ref(false)
+const dtAnomSyncing = ref(false)
+const dtAnomStatus = reactive({
+  local_total: 0,
+  running_total: 0,
+  completed_total: 0,
+  kb_archived_total: 0,
+  marquee_active_count: 0,
+  last_sync_time: '',
+  next_run_time: '',
+})
+
+const fetchDtAnomStatus = async () => {
+  try {
+    const res = await axios.get('/api/v1/dingtalk/anomalies/status')
+    Object.assign(dtAnomStatus, res.data || {})
+  } catch {
+    // ignore
+  }
+}
+
+const triggerDtAnomSync = async (mode: 'incremental' | 'full') => {
+  dtAnomSyncing.value = true
+  try {
+    const res = await axios.post('/api/v1/dingtalk/anomalies/sync', { mode }, { timeout: 120000 })
+    const d = res.data
+    ElNotification({
+      title: '钉钉生产异常同步完成',
+      message: `拉取 ${d.fetched} 条（新增 ${d.inserted} / 更新 ${d.updated}），本次归档知识库 ${d.archived_this_run} 篇，耗时 ${d.duration_sec}s`,
+      type: 'success',
+    })
+    fetchDtAnomStatus()
+  } catch (error: any) {
+    ElMessage.error(error.response?.data?.error || '同步生产异常流程失败')
+  } finally {
+    dtAnomSyncing.value = false
+  }
+}
 const pushResults = ref<any[]>([])
 
 const testDtConnection = async () => {
@@ -930,12 +1278,229 @@ const handleTabChange = (tabName: string) => {
     if (!dtConn.tested) {
       testDtConnection()
     }
+  } else if (tabName === 'llm') {
+    fetchLlmConfig()
+    promptManagerRef.value?.refreshAll()
+  } else if (tabName === 'kb_infra') {
+    fetchKbInfraConfig()
+  }
+}
+
+// ================= 知识库底座配置 (MinIO / OCR / Dify) =================
+const kbInfraForm = reactive({
+  OCR_ENABLED: true,
+  OCR_SERVICE_URL: 'http://10.11.100.238:8081/ocr',
+  MINIO_ENABLED: false,
+  MINIO_ENDPOINT: '',
+  MINIO_ACCESS_KEY: 'admin',
+  MINIO_SECRET_KEY: '',
+  MINIO_BUCKET: 'accupath',
+  MINIO_PREFIX: 'human-agent/knowledge-base',
+  DIFY_RAG_ENABLED: false,
+  DIFY_BASE_URL: 'http://10.11.100.155:8082',
+  DIFY_DATASET_ID: '',
+  DIFY_DATASET_API_KEY: ''
+})
+const kbInfraSaveLoading = ref(false)
+const kbTestLoading = reactive({ minio: false, ocr: false, dify: false })
+
+const fetchKbInfraConfig = async () => {
+  try {
+    const res = await axios.get('/api/v1/kb-infra/config')
+    const c = res.data.config || {}
+    kbInfraForm.OCR_ENABLED = String(c.OCR_ENABLED ?? 'true').toLowerCase() === 'true'
+    kbInfraForm.OCR_SERVICE_URL = c.OCR_SERVICE_URL || 'http://10.11.100.238:8081/ocr'
+    kbInfraForm.MINIO_ENABLED = String(c.MINIO_ENABLED ?? 'false').toLowerCase() === 'true'
+    kbInfraForm.MINIO_ENDPOINT = c.MINIO_ENDPOINT || ''
+    kbInfraForm.MINIO_ACCESS_KEY = c.MINIO_ACCESS_KEY || 'admin'
+    kbInfraForm.MINIO_SECRET_KEY = c.MINIO_SECRET_KEY || ''
+    kbInfraForm.MINIO_BUCKET = c.MINIO_BUCKET || 'accupath'
+    kbInfraForm.MINIO_PREFIX = c.MINIO_PREFIX || 'human-agent/knowledge-base'
+    kbInfraForm.DIFY_RAG_ENABLED = String(c.DIFY_RAG_ENABLED ?? 'false').toLowerCase() === 'true'
+    kbInfraForm.DIFY_BASE_URL = c.DIFY_BASE_URL || 'http://10.11.100.155:8082'
+    kbInfraForm.DIFY_DATASET_ID = c.DIFY_DATASET_ID || ''
+    kbInfraForm.DIFY_DATASET_API_KEY = c.DIFY_DATASET_API_KEY || ''
+  } catch {
+    ElMessage.error('获取知识库底座配置失败')
+  }
+}
+
+const handleSaveKbInfra = async () => {
+  kbInfraSaveLoading.value = true
+  try {
+    const res = await axios.post(
+      '/api/v1/kb-infra/config',
+      {
+        ...kbInfraForm,
+        OCR_ENABLED: String(kbInfraForm.OCR_ENABLED),
+        MINIO_ENABLED: String(kbInfraForm.MINIO_ENABLED),
+        DIFY_RAG_ENABLED: String(kbInfraForm.DIFY_RAG_ENABLED)
+      },
+      { headers: { 'X-User-Role': userStore.userInfo?.role || '' } }
+    )
+    ElMessage.success(res.data.message || '知识库底座配置已保存')
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.error || '保存底座配置失败')
+  } finally {
+    kbInfraSaveLoading.value = false
+  }
+}
+
+const handleTestKbInfra = async (service: 'minio' | 'ocr' | 'dify') => {
+  kbTestLoading[service] = true
+  try {
+    const res = await axios.post(
+      '/api/v1/kb-infra/test',
+      { service, config: { ...kbInfraForm } },
+      { headers: { 'X-User-Role': userStore.userInfo?.role || '' } }
+    )
+    if (res.data.success) {
+      ElNotification({
+        title: `${service.toUpperCase()} 连通正常`,
+        message: `${res.data.message || '连接成功'} (${res.data.latency_ms || 0}ms)`,
+        type: 'success'
+      })
+    } else {
+      ElNotification({
+        title: `${service.toUpperCase()} 连通失败`,
+        message: res.data.error || '无法连接服务',
+        type: 'error'
+      })
+    }
+  } catch (e: any) {
+    ElNotification({
+      title: `${service.toUpperCase()} 测试异常`,
+      message: e?.response?.data?.error || e.message || '请求失败',
+      type: 'error'
+    })
+  } finally {
+    kbTestLoading[service] = false
+  }
+}
+
+// ================= AI 大模型配置 (vLLM) =================
+const llmPresets = ref<any[]>([
+  {
+    key: 'qwen2.5-14b',
+    label: 'Qwen2.5-14B-Instruct-AWQ (默认推荐 · 8001端口)',
+    api_base: 'http://10.11.68.243:8001/v1',
+    model_name: 'qwen2.5-14b',
+    description: '10.11.68.243:8001，8K上下文，推理速度快，适合日常生产问答与智能派工推荐'
+  },
+  {
+    key: 'gemma4-31b',
+    label: 'Gemma4-31B-it-AWQ (高精度推理 · 8002端口)',
+    api_base: 'http://10.11.68.243:8002/v1',
+    model_name: 'gemma4-31b',
+    description: '10.11.68.243:8002，8K上下文，参数规模更大，适合复杂工艺根因分析与经营建议'
+  }
+])
+
+const llmForm = reactive({
+  active_profile: 'qwen2.5-14b',
+  api_base: 'http://10.11.68.243:8001/v1',
+  model_name: 'qwen2.5-14b'
+})
+
+const llmSaveLoading = ref(false)
+const llmTestLoading = ref(false)
+const llmTestStatus = reactive({
+  tested: false,
+  success: false,
+  latency_ms: 0,
+  reply_preview: ''
+})
+
+const fetchLlmConfig = async () => {
+  try {
+    const res = await axios.get('/api/v1/llm/config')
+    llmForm.active_profile = res.data.active_profile || 'qwen2.5-14b'
+    llmForm.api_base = res.data.api_base || 'http://10.11.68.243:8001/v1'
+    llmForm.model_name = res.data.model_name || 'qwen2.5-14b'
+    if (Array.isArray(res.data.presets) && res.data.presets.length > 0) {
+      llmPresets.value = res.data.presets
+    }
+  } catch (e) {
+    ElMessage.error('获取大模型配置失败')
+  }
+}
+
+const onPresetChange = (key: string) => {
+  const found = llmPresets.value.find((p) => p.key === key)
+  if (found) {
+    llmForm.api_base = found.api_base
+    llmForm.model_name = found.model_name
+  }
+}
+
+const handleSaveLlm = async () => {
+  llmSaveLoading.value = true
+  try {
+    const res = await axios.post(
+      '/api/v1/llm/config',
+      {
+        active_profile: llmForm.active_profile,
+        api_base: llmForm.api_base,
+        model_name: llmForm.model_name
+      },
+      { headers: { 'X-User-Role': userStore.userInfo?.role || '' } }
+    )
+    ElMessage.success(res.data.message || '大模型配置已保存')
+    await fetchLlmConfig()
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.error || '保存大模型配置失败')
+  } finally {
+    llmSaveLoading.value = false
+  }
+}
+
+const handleTestLlm = async () => {
+  llmTestLoading.value = true
+  try {
+    const res = await axios.post(
+      '/api/v1/llm/test',
+      {
+        api_base: llmForm.api_base,
+        model_name: llmForm.model_name
+      },
+      { headers: { 'X-User-Role': userStore.userInfo?.role || '' } }
+    )
+    llmTestStatus.tested = true
+    llmTestStatus.success = !!res.data.success
+    llmTestStatus.latency_ms = res.data.latency_ms || 0
+    llmTestStatus.reply_preview = res.data.reply_preview || ''
+    if (res.data.success) {
+      ElNotification({
+        title: 'vLLM 模型连通正常',
+        message: `模型 ${llmForm.model_name} 响应成功 (${llmTestStatus.latency_ms}ms)`,
+        type: 'success'
+      })
+    } else {
+      ElNotification({
+        title: 'vLLM 模型连通失败',
+        message: res.data.error || '无法连接推理服务',
+        type: 'error'
+      })
+    }
+  } catch (e: any) {
+    llmTestStatus.tested = true
+    llmTestStatus.success = false
+    ElNotification({
+      title: 'vLLM 模型连通失败',
+      message: e?.response?.data?.error || e.message || '请求异常',
+      type: 'error'
+    })
+  } finally {
+    llmTestLoading.value = false
+    promptManagerRef.value?.refreshAll()
   }
 }
 
 onMounted(() => {
   fetchAphrConfig()
   fetchAphrEmployees()
+  fetchLlmConfig()
+  fetchDtAnomStatus()
 })
 </script>
 
@@ -979,8 +1544,8 @@ onMounted(() => {
   align-items: center;
 }
 .status-card {
-  background: #fbfbfc;
-  border: 1px solid #ebeef5;
+  background: rgba(8, 28, 66, 0.85);
+  border: 1px solid #1e4b94;
 }
 .status-metric {
   font-size: 13px;
@@ -993,10 +1558,10 @@ onMounted(() => {
   margin-bottom: 6px;
 }
 .metric-label {
-  color: #606266;
+  color: #93c5fd;
 }
 .metric-val {
-  color: #303133;
+  color: #e2e8f0;
 }
 .text-ellipsis {
   max-width: 180px;
@@ -1007,7 +1572,7 @@ onMounted(() => {
 .card-actions {
   margin-top: 12px;
   padding-top: 8px;
-  border-top: 1px dashed #ebeef5;
+  border-top: 1px dashed #1e4b94;
   display: flex;
   justify-content: flex-end;
 }
@@ -1020,12 +1585,52 @@ onMounted(() => {
   display: flex;
   justify-content: flex-end;
 }
+.multi-ws-skill-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ws-skill-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.ws-group-label {
+  font-weight: 600;
+  margin-bottom: 3px;
+}
 
 .resolved-user-box {
-  background: #f4f4f5;
+  background: rgba(8, 28, 66, 0.88);
   padding: 8px 16px;
   border-radius: 4px;
   font-size: 13px;
-  border-left: 4px solid #409EFF;
+  color: #e2e8f0;
+  border-left: 4px solid #00f0ff;
+}
+.llm-preset-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+.llm-preset-radio {
+  width: 100%;
+  height: auto !important;
+  padding: 10px 14px !important;
+  margin-right: 0 !important;
+  background: rgba(6, 21, 57, 0.65);
+  border-color: #1e4b94 !important;
+}
+.llm-preset-radio.is-checked {
+  border-color: #00f0ff !important;
+  background: rgba(0, 168, 255, 0.16);
+}
+.preset-desc {
+  font-size: 12px;
+  color: #93c5fd;
+  margin-top: 2px;
+  white-space: normal;
+  line-height: 1.4;
 }
 </style>

@@ -5,7 +5,11 @@ import 'element-plus/dist/index.css'
 import 'element-plus/theme-chalk/dark/css-vars.css'
 import './style.css'
 import './styles/theme.css'
+import './styles/cyber-tech.css'
 import App from './App.vue'
+
+// 默认启用深海科技暗色主题
+document.documentElement.classList.add('dark')
 import router from './router'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 

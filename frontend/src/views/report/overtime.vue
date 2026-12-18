@@ -1,8 +1,9 @@
 ﻿<template>
   <div class="report-container flex-col-container">
-    <el-card shadow="hover" class="flex-col-card">
+    <el-card shadow="hover" class="flex-col-card cyber-panel">
       <template #header>
         <div class="filter-bar">
+          <span class="panel-title-tag mr-10">// 加班报表与工时合规监控</span>
           <el-date-picker
             v-model="dateRange"
             type="daterange"
@@ -19,10 +20,25 @@
       </template>
 
       <el-table :data="employees" v-loading="loading" border stripe height="100%">
-        <el-table-column prop="employee_id" label="工号" width="150" fixed />
-        <el-table-column prop="employee_name" label="姓名" width="150" />
-        <el-table-column prop="total_overtime" label="累计加班时长(H)" width="150" class-name="text-primary fw-bold" />
-        <el-table-column label="操作" width="120" fixed="right">
+        <el-table-column prop="employee_id" label="工号" width="145" fixed />
+        <el-table-column prop="employee_name" label="姓名" width="130" />
+        <el-table-column prop="total_overtime" label="累计加班时长(H)" width="150" align="center">
+          <template #default="{ row }">
+            <span :style="{ color: row.total_overtime >= 30 ? '#fbbf24' : '#00f0ff', fontWeight: 'bold' }">
+              {{ row.total_overtime }} H
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="月度合规负荷（红线 36H）" min-width="220">
+          <template #default="{ row }">
+            <el-progress
+              :percentage="Math.min(100, Math.round((Number(row.total_overtime || 0) / 36) * 100))"
+              :color="row.total_overtime >= 32 ? '#ef4444' : (row.total_overtime >= 24 ? '#f59e0b' : '#10b981')"
+              :stroke-width="11"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="130" fixed="right" align="center">
           <template #default="scope">
             <el-button type="primary" link @click="openDetail(scope.row)">考勤明细</el-button>
           </template>
@@ -39,9 +55,9 @@
             <el-table-column prop="is_holiday" label="节假日" width="80">
               <template #default="scope">{{ scope.row.is_holiday ? '是' : '否' }}</template>
             </el-table-column>
-            <el-table-column prop="actual_punch_in" label="签到时间" width="160" />
-            <el-table-column prop="actual_punch_out" label="签退时间" width="160" />
-            <el-table-column prop="calculated_overtime" label="加班工时(H)" width="100" class-name="fw-bold" />
+            <el-table-column prop="actual_punch_in" label="签到时间" width="185" />
+            <el-table-column prop="actual_punch_out" label="签退时间" width="185" />
+            <el-table-column prop="calculated_overtime" label="加班工时(H)" width="100" />
           </el-table>
         </el-tab-pane>
         <el-tab-pane label="上月明细" name="last_month">
@@ -51,9 +67,9 @@
             <el-table-column prop="is_holiday" label="节假日" width="80">
               <template #default="scope">{{ scope.row.is_holiday ? '是' : '否' }}</template>
             </el-table-column>
-            <el-table-column prop="actual_punch_in" label="签到时间" width="160" />
-            <el-table-column prop="actual_punch_out" label="签退时间" width="160" />
-            <el-table-column prop="calculated_overtime" label="加班工时(H)" width="100" class-name="fw-bold" />
+            <el-table-column prop="actual_punch_in" label="签到时间" width="185" />
+            <el-table-column prop="actual_punch_out" label="签退时间" width="185" />
+            <el-table-column prop="calculated_overtime" label="加班工时(H)" width="100" />
           </el-table>
         </el-tab-pane>
       </el-tabs>
@@ -64,9 +80,13 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
 import axios from 'axios'
+import dayjs from 'dayjs'
 import { ElMessage } from 'element-plus'
 
-const dateRange = ref<string[]>(['2026-09-01', '2026-09-30'])
+const dateRange = ref<string[]>([
+  dayjs().startOf('month').format('YYYY-MM-DD'),
+  dayjs().endOf('month').format('YYYY-MM-DD')
+])
 const employees = ref<any[]>([])
 const loading = ref(false)
 
@@ -76,13 +96,12 @@ const details = ref<any[]>([])
 const detailLoading = ref(false)
 
 const thisMonthData = computed(() => {
-  const targetMonth = '2026-09'
-  const matched = details.value.filter(d => d.attendance_date && d.attendance_date.startsWith(targetMonth))
-  return matched.length > 0 ? matched : details.value
+  const targetMonth = dayjs().format('YYYY-MM')
+  return details.value.filter(d => d.attendance_date && d.attendance_date.startsWith(targetMonth))
 })
 
 const lastMonthData = computed(() => {
-  const targetMonth = '2026-08'
+  const targetMonth = dayjs().subtract(1, 'month').format('YYYY-MM')
   return details.value.filter(d => d.attendance_date && d.attendance_date.startsWith(targetMonth))
 })
 
@@ -91,7 +110,7 @@ const fetchData = async () => {
   try {
     let url = '/api/v1/report/overtime?'
     if (dateRange.value && dateRange.value.length === 2) {
-      url += "start_date=" + dateRange.value[0] + "&end_date=" + dateRange.value[1]
+      url += 'start_date=' + dateRange.value[0] + '&end_date=' + dateRange.value[1]
     }
     const res = await axios.get(url)
     employees.value = res.data
@@ -107,7 +126,7 @@ const openDetail = async (row: any) => {
   detailLoading.value = true
   activeTab.value = 'this_month'
   try {
-    const res = await axios.get("/api/v1/report/overtime/" + row.employee_id)
+    const res = await axios.get('/api/v1/report/overtime/' + row.employee_id)
     details.value = res.data
   } catch (e) {
     ElMessage.error('获取明细失败')
@@ -126,17 +145,21 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.report-container { height: 100%; min-height: 0; }
+.panel-title-tag { font-weight: bold; font-style: italic; color: #00f0ff; font-size: 14px; }
 .filter-bar { display: flex; align-items: center; }
 .mr-10 { margin-right: 10px; }
 .ml-auto { margin-left: auto; }
 
 .flex-col-container {
-  height: calc(100vh - 120px);
+  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 .flex-col-card {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   margin-bottom: 0;
@@ -146,7 +169,6 @@ onMounted(() => {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding: 15px; /* Keep some padding for reports, not 0 like grading */
+  padding: 15px;
 }
-
 </style>
