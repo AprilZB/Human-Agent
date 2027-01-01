@@ -29,14 +29,14 @@ def _build_default_reason(cand: dict, process_name: str, month_num: int, max_ot:
     return (
         f"推荐{cand['name']}：{prefix}【{ws_name}-{sk_name}】（岗位性质：{nature_str}），"
         f"健康证：{hc_str}、上岗证：{wc_str}，当日{cand.get('shift_status', '正常')}，"
-        f"当月({month_num}月)累计加班{ot_h}H(合规≤{int(max_ot)}H)，{grade_desc}，当日负载({load_cnt}单)。"
+        f"当月({month_num}月)累计加班{ot_h}H，{grade_desc}，当日负载({load_cnt}单)。"
     )
 
 
 async def run_intelligent_matching(db: Session, work_order_code: str, allowed_employee_ids=None):
     """
     单工单【大模型多候选人择优排班】：
-    1. 硬约束合规过滤（仅负责安全/合规红线：操作者车间权限、APHR有效上岗证、未请假、未超当月加班上限）；
+    1. 硬约束合规过滤（操作者车间权限、APHR有效上岗证、未请假；公司无月36小时加班红线限制）；
     2. 组装最多 10 名合规候选人清单（附车间、岗位性质、双证状态、当月加班、考评、当日负载）；
     3. 交给大模型综合对比全部候选人并自主择优决策 + 输出对比推荐理由（零幻觉工号校验；异常时平滑兜底）。
     """
@@ -62,8 +62,8 @@ async def run_intelligent_matching(db: Session, work_order_code: str, allowed_em
     target_month = target_date[:7]
     month_num = int(target_month[5:7]) if len(target_month) >= 7 and target_month[5:7].isdigit() else datetime.now().month
 
-    max_ot_config = db.query(SysConfig).filter(SysConfig.config_key == "MAX_OVERTIME_HOURS_PER_MONTH").first()
-    max_ot = float(max_ot_config.config_value) if max_ot_config else 36.0
+    # 公司当前无月36小时加班红线限制，不再做加班硬拦截
+    max_ot = 0.0
 
     # 1. 基于 APHR 有效上岗证技能明细筛选持证员工（严格限定操作者车间/下辖范围）
     sk_q = db.query(BaseEmployeeSkill).filter(BaseEmployeeSkill.status == "有效")
@@ -167,12 +167,10 @@ async def run_intelligent_matching(db: Session, work_order_code: str, allowed_em
 
     candidates = []
     for emp in employees:
-        shift_status = att_map.get(emp.employee_id, "正常")
-        if shift_status in ("请假", "旷工", "缺勤", "休息"):
+        shift_status = att_map.get(emp.employee_id, "正常") or "正常"
+        if any(k in shift_status for k in ("请假", "病假", "事假", "年假", "调休", "婚假", "产假", "陪产假", "丧假", "旷工", "缺勤", "休息")):
             continue
         ot_h = ot_map.get(emp.employee_id, 0.0)
-        if ot_h > max_ot:
-            continue
 
         emp_rows = skill_rows_by_emp.get(emp.employee_id, [])
         m_rows = matched_emp_skills.get(emp.employee_id, [])
@@ -218,7 +216,7 @@ async def run_intelligent_matching(db: Session, work_order_code: str, allowed_em
         })
 
     if not candidates:
-        raise ValueError("当日无在岗且满足加班合规红线的持证候选员工")
+        raise ValueError("当日无在岗持证候选员工")
 
     # 2. 预筛最多 10 名候选人送入大模型进行多候选人综合择优（而非由 SQL 直接拍板第 1 名）
     candidates.sort(
@@ -304,7 +302,7 @@ def batch_generate_recommendations(
 ):
     """
     批量【大模型多候选人联合择优排班】：
-    1. 硬约束预筛（权限范围 + APHR 有效上岗证 + 当日未请假 + 当月加班未超红线），为每张工单组装多候选人短名单；
+    1. 硬约束预筛（权限范围 + APHR 有效上岗证 + 当日未请假），为每张工单组装多候选人短名单；
     2. 将多张工单（每批 6 单）与共享候选人池并发（4路并行）提交给大模型统筹择优，实现跨工单负载均衡与资质最优匹配；
     3. 超过 llm_max_orders 的长尾工单或 LLM 异常时自动使用合规候选人短名单平滑兜底，保证 100% 覆盖且不超时。
     返回：{work_order_code: [TaskPersonnelAssignment, ...]}
@@ -333,11 +331,8 @@ def batch_generate_recommendations(
         for p in db.query(BaseProcess).filter(BaseProcess.process_code.in_(proc_codes)).all():
             proc_map[p.process_code] = p
 
-    max_ot_cfg = db.query(SysConfig).filter(SysConfig.config_key == "MAX_OVERTIME_HOURS_PER_MONTH").first()
-    try:
-        max_ot = float(max_ot_cfg.config_value) if max_ot_cfg else 36.0
-    except Exception:
-        max_ot = 36.0
+    # 公司当前无月36小时加班红线限制，不再做加班硬拦截
+    max_ot = 0.0
 
     sk_q = db.query(BaseEmployeeSkill).filter(BaseEmployeeSkill.status == "有效")
     if allowed_employee_ids is not None:
@@ -474,12 +469,10 @@ def batch_generate_recommendations(
         fallback_pool = []
         for ep in emp_profiles:
             eid = ep["emp_id"]
-            shift_st = att_map.get((eid, target_date), "正常")
-            if shift_st in ("请假", "旷工", "缺勤", "休息"):
+            shift_st = att_map.get((eid, target_date), "正常") or "正常"
+            if any(k in shift_st for k in ("请假", "病假", "事假", "年假", "调休", "婚假", "产假", "陪产假", "丧假", "旷工", "缺勤", "休息")):
                 continue
             ot_h = ot_map.get((eid, target_month), 0.0)
-            if ot_h > max_ot:
-                continue
 
             matched_rows = []
             for pos_low, sk in ep["skill_names_lower"]:

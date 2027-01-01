@@ -1296,4 +1296,304 @@ def aphr_attendance_sync_run_api():
         return jsonify({"error": f"APHR 考勤同步失败: {str(e)}"}), 500
 
 
+# ================= 盖雅 (Gaia) 排班/请假/出差/加班双接口对接 =================
+
+@system_bp.route("/gaia/config", methods=["GET", "POST"])
+def gaia_config_api():
+    """读取或保存盖雅接口配置、微创/脉通标准公司代码字典与定时调度开关"""
+    from app.services.gaia_service import (
+        ensure_gaia_tables_and_columns,
+        get_gaia_config_dict,
+        get_gaia_scheduler_status,
+        set_gaia_config_dict,
+        update_gaia_scheduler_enabled,
+    )
+
+    ensure_gaia_tables_and_columns()
+    db = SessionLocal()
+    try:
+        if request.method == "GET":
+            return jsonify({
+                "config": get_gaia_config_dict(db, mask_secret=True),
+                "scheduler": get_gaia_scheduler_status(db),
+            })
+
+        data = request.get_json(silent=True) or {}
+        set_gaia_config_dict(db, data)
+        if "GAIA_SYNC_ENABLED" in data:
+            enabled = str(data.get("GAIA_SYNC_ENABLED", "false")).lower() == "true"
+            try:
+                update_gaia_scheduler_enabled(enabled)
+            except Exception:
+                pass
+        return jsonify({
+            "message": "盖雅配置已保存",
+            "config": get_gaia_config_dict(db, mask_secret=True),
+            "scheduler": get_gaia_scheduler_status(db),
+        })
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
+    finally:
+        db.close()
+
+
+@system_bp.route("/gaia/test", methods=["POST"])
+def gaia_test_api():
+    """测试盖雅 AccessToken 鉴权连通性（支持单公司代码或一键验证全部 6 个公司代码）"""
+    from app.services.gaia_service import test_gaia_connection
+
+    data = request.get_json(silent=True) or {}
+    try:
+        res = test_gaia_connection(
+            base_url=data.get("base_url") or data.get("GAIA_BASE_URL"),
+            app_id=data.get("app_id") or data.get("GAIA_APP_ID"),
+            secret=data.get("secret") or data.get("GAIA_APP_SECRET"),
+            company_code=data.get("company_code") or data.get("GAIA_COMPANY_CODE"),
+            test_all_companies=bool(data.get("test_all_companies", False)),
+        )
+        return jsonify(res)
+    except Exception as e:
+        return jsonify({"success": False, "error": str(e)}), 400
+
+
+@system_bp.route("/gaia/attendance/preview", methods=["POST"])
+def gaia_attendance_preview_api():
+    """实时查询盖雅 GetAttendanceDetail 并关联本地 APHR 打卡时间进行对比预览"""
+    from datetime import date as dt_date, timedelta
+    from app.services.gaia_service import preview_gaia_attendance_detail
+
+    data = request.get_json(silent=True) or {}
+    today = dt_date.today()
+    s_date = (data.get("start_date") or (today - timedelta(days=6)).isoformat()).strip()[:10]
+    e_date = (data.get("end_date") or today.isoformat()).strip()[:10]
+    unit_code = (data.get("unit_code") or "").strip()
+    emp_id = (data.get("emp_id") or "").strip()
+    company_code = (data.get("company_code") or "").strip() or None
+
+    try:
+        res = preview_gaia_attendance_detail(
+            start_date=s_date,
+            end_date=e_date,
+            unit_code=unit_code,
+            emp_id=emp_id,
+            company_code=company_code,
+        )
+        return jsonify(res)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@system_bp.route("/gaia/attendance/sync", methods=["POST"])
+def gaia_attendance_sync_api():
+    """手动触发盖雅排班/请假/出差/加班明细同步并与本地 APHR 打卡记录无损融合"""
+    from datetime import date as dt_date
+    from app.services.gaia_service import sync_attendance_detail_from_gaia
+
+    data = request.get_json(silent=True) or {}
+    mode = (data.get("mode") or "range").strip().lower()
+    start_date = (data.get("start_date") or "").strip() or None
+    end_date = (data.get("end_date") or "").strip() or None
+    emp_id = (data.get("emp_id") or "").strip()
+    company_code = (data.get("company_code") or "").strip() or None
+
+    raw_uc = data.get("unit_codes") if data.get("unit_codes") is not None else data.get("unit_code")
+    unit_codes = None
+    if isinstance(raw_uc, list):
+        unit_codes = [str(x).strip() for x in raw_uc if str(x).strip()]
+    elif isinstance(raw_uc, str) and raw_uc.strip():
+        unit_codes = [x.strip() for x in raw_uc.split(",") if x.strip()]
+
+    if mode == "current_month":
+        today = dt_date.today()
+        start_date = today.replace(day=1).isoformat()
+        end_date = today.isoformat()
+
+    try:
+        report = sync_attendance_detail_from_gaia(
+            start_date=start_date,
+            end_date=end_date,
+            unit_codes=unit_codes,
+            emp_id=emp_id,
+            company_code=company_code,
+            lookback_days=int(data["lookback_days"]) if data.get("lookback_days") is not None else None,
+            future_days=int(data["future_days"]) if data.get("future_days") is not None else None,
+            trigger_type="MANUAL",
+        )
+        return jsonify(report)
+    except RuntimeError as re_err:
+        return jsonify({"error": str(re_err), "status": "BUSY"}), 409
+    except Exception as e:
+        return jsonify({"error": str(e), "status": "FAILED"}), 500
+
+
+@system_bp.route("/gaia/overtime/calc-from-punches", methods=["POST"])
+def gaia_overtime_calc_from_punches_api():
+    """结合本地 APHR 打卡数据按公司加班规则自动核算待导入盖雅的加班时段与资格校验清单"""
+    from datetime import date as dt_date, timedelta
+    from app.api.auth import _get_current_user_from_request
+    from app.services.aphr_service import resolve_operator_personnel_scope
+    from app.services.gaia_service import calculate_overtime_candidates_from_punches
+
+    data = request.get_json(silent=True) or {}
+    today = dt_date.today()
+    s_date = (data.get("start_date") or (today - timedelta(days=6)).isoformat()).strip()[:10]
+    e_date = (data.get("end_date") or today.isoformat()).strip()[:10]
+    req_ws = (data.get("workshop_code") or "").strip()
+    keyword = (data.get("keyword") or "").strip()
+    only_eligible = bool(data.get("only_eligible", False))
+
+    db = SessionLocal()
+    try:
+        cur_user = _get_current_user_from_request(db)
+        allowed_eids = None
+        if cur_user and cur_user.role not in ("SYS_ADMIN", "PLANT_DIRECTOR"):
+            scope = resolve_operator_personnel_scope(db, user=cur_user, requested_workshop=req_ws)
+            allowed_eids = scope.get("allowed_employee_ids")
+    finally:
+        db.close()
+
+    try:
+        res = calculate_overtime_candidates_from_punches(
+            start_date=s_date,
+            end_date=e_date,
+            workshop_code=req_ws,
+            keyword=keyword,
+            only_eligible=only_eligible,
+            allowed_employee_ids=allowed_eids,
+        )
+        return jsonify(res)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@system_bp.route("/gaia/overtime/submit", methods=["POST"])
+def gaia_overtime_submit_api():
+    """批量上传加班记录至盖雅 (/api/Microport/overtime/submit) 并回查刷新本地考勤表"""
+    from app.api.auth import _get_current_user_from_request
+    from app.services.aphr_service import resolve_operator_personnel_scope
+    from app.services.gaia_service import submit_overtime_batch_to_gaia
+
+    data = request.get_json(silent=True) or {}
+    items = data.get("items") if isinstance(data, dict) else (data if isinstance(data, list) else None)
+    if not items or not isinstance(items, list):
+        return jsonify({"error": "请提供有效的加班记录列表 items"}), 400
+
+    db = SessionLocal()
+    try:
+        cur_user = _get_current_user_from_request(db)
+        operator_name = (
+            (cur_user.name or cur_user.username)
+            if cur_user
+            else (request.headers.get("X-User-Name") or "系统管理员")
+        )
+        if cur_user and cur_user.role not in ("SYS_ADMIN", "PLANT_DIRECTOR"):
+            scope = resolve_operator_personnel_scope(db, user=cur_user)
+            allowed_eids = scope.get("allowed_employee_ids")
+            if allowed_eids is not None:
+                for row in items:
+                    eid = str(row.get("EmpId") or row.get("emp_id") or row.get("employee_id") or "").strip()
+                    if eid and eid not in allowed_eids:
+                        return jsonify({"error": f"无权为非管辖车间员工（工号 {eid}）提报加班"}), 403
+    finally:
+        db.close()
+
+    try:
+        res = submit_overtime_batch_to_gaia(
+            items=items,
+            company_code=(data.get("company_code") if isinstance(data, dict) else None),
+            operator_name=operator_name,
+            allow_duplicate=bool(data.get("allow_duplicate", False)) if isinstance(data, dict) else False,
+        )
+        return jsonify(res)
+    except ValueError as ve:
+        return jsonify({"error": str(ve)}), 400
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@system_bp.route("/gaia/overtime/submissions", methods=["GET"])
+def gaia_overtime_submissions_list_api():
+    """分页查询盖雅批量加班提报记录（严格按登录人管辖人员范围隔离）"""
+    from app.api.auth import _get_current_user_from_request
+    from app.models.production import BizGaiaOvertimeSubmission
+    from app.services.aphr_service import resolve_operator_personnel_scope
+    from app.services.gaia_service import ensure_gaia_tables_and_columns
+
+    ensure_gaia_tables_and_columns()
+    page = max(1, int(request.args.get("page", 1)))
+    size = min(100, max(1, int(request.args.get("size", 20))))
+    keyword = (request.args.get("keyword") or "").strip()
+    status_filter = (request.args.get("status") or "").strip().upper()
+    start_date = (request.args.get("start_date") or "").strip()
+    end_date = (request.args.get("end_date") or "").strip()
+
+    db = SessionLocal()
+    try:
+        cur_user = _get_current_user_from_request(db)
+        q = db.query(BizGaiaOvertimeSubmission)
+        if cur_user and cur_user.role not in ("SYS_ADMIN", "PLANT_DIRECTOR"):
+            scope = resolve_operator_personnel_scope(db, user=cur_user)
+            allowed_eids = scope.get("allowed_employee_ids")
+            if allowed_eids is not None:
+                if not allowed_eids:
+                    return jsonify({"total": 0, "page": page, "size": size, "records": []})
+                q = q.filter(BizGaiaOvertimeSubmission.employee_id.in_(list(allowed_eids)))
+
+        if keyword:
+            lk = f"%{keyword}%"
+            q = q.filter(or_(
+                BizGaiaOvertimeSubmission.employee_id.like(lk),
+                BizGaiaOvertimeSubmission.employee_name.like(lk),
+                BizGaiaOvertimeSubmission.gaia_form_no.like(lk),
+                BizGaiaOvertimeSubmission.batch_no.like(lk),
+                BizGaiaOvertimeSubmission.workshop_code.like(lk),
+            ))
+        if status_filter in ("SUCCESS", "FAIL"):
+            q = q.filter(BizGaiaOvertimeSubmission.submit_status == status_filter)
+        if start_date:
+            q = q.filter(BizGaiaOvertimeSubmission.ot_date >= start_date[:10])
+        if end_date:
+            q = q.filter(BizGaiaOvertimeSubmission.ot_date <= end_date[:10])
+
+        total = q.count()
+        rows = (
+            q.order_by(BizGaiaOvertimeSubmission.id.desc())
+            .offset((page - 1) * size)
+            .limit(size)
+            .all()
+        )
+        return jsonify({
+            "total": total,
+            "page": page,
+            "size": size,
+            "records": [
+                {
+                    "id": r.id,
+                    "batch_no": r.batch_no,
+                    "company_code": r.company_code,
+                    "employee_id": r.employee_id,
+                    "employee_name": r.employee_name or "",
+                    "workshop_code": r.workshop_code or "",
+                    "ot_date": r.ot_date.isoformat() if r.ot_date else "",
+                    "ot_actual_date": r.ot_actual_date.isoformat() if r.ot_actual_date else "",
+                    "start_time": r.start_time,
+                    "end_time": r.end_time,
+                    "planned_hours": round(float(r.planned_hours or 0), 2),
+                    "remark": r.remark or "",
+                    "submit_status": r.submit_status,
+                    "gaia_form_no": r.gaia_form_no or "",
+                    "gaia_form_title": r.gaia_form_title or "",
+                    "gaia_total_hours": r.gaia_total_hours or "",
+                    "gaia_date_range": r.gaia_date_range or "",
+                    "error_message": r.error_message or "",
+                    "submitted_by": r.submitted_by or "",
+                    "submitted_at": r.submitted_at.strftime("%Y-%m-%d %H:%M:%S") if r.submitted_at else "",
+                }
+                for r in rows
+            ],
+        })
+    finally:
+        db.close()
+
+
 

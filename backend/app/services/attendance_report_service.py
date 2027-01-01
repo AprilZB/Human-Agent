@@ -137,11 +137,9 @@ def compute_attendance_and_focus_metrics(
       1. 出勤人数 (attended_count)：根据打卡记录计算已打卡人数
       2. 出勤率 (attendance_rate)：已打卡人数 / 总人数 * 100%
       3. 请假人数 (leave_count)：当日请假状态人数
-      4. 特别关注 (focus_count)：加班已超时、加班即将超时、无健康证/过期、技能/上岗证过期（去重）
+      4. 特别关注 (focus_count)：无健康证/过期、技能/上岗证过期（去重；公司无月36小时加班红线限制）
     """
     total_headcount = len(employees)
-    max_ot = _get_max_overtime_hours(db)
-    warn_ot = round(max_ot * 0.8, 1)
     month_start = target_date.replace(day=1)
 
     eids = [e.employee_id for e in employees]
@@ -231,17 +229,10 @@ def compute_attendance_and_focus_metrics(
         if is_leave:
             leave_list.append(base_row)
 
-        # 特别关注 4 类风险判定
+        # 特别关注风险判定（仅资质/健康证/上岗证技能异常；已取消月36小时加班红线）
         ot_h = ot_by_emp.get(eid, 0.0)
         risk_tags = []
         risk_details = []
-
-        if ot_h >= max_ot:
-            risk_tags.append("加班已超时")
-            risk_details.append(f"本月累计加班 {ot_h}H（已达/超过 {int(max_ot)}H 红线）")
-        elif ot_h >= warn_ot:
-            risk_tags.append("加班即将超时")
-            risk_details.append(f"本月累计加班 {ot_h}H（接近 {int(max_ot)}H 上限）")
 
         hc_status = (emp.health_cert_status or "无健康证").strip()
         hc_expired_by_date = emp.health_cert_expiry is not None and emp.health_cert_expiry < target_date
@@ -264,7 +255,6 @@ def compute_attendance_and_focus_metrics(
                 {
                     **base_row,
                     "overtime_hours": ot_h,
-                    "max_overtime_hours": max_ot,
                     "health_cert_status": hc_status,
                     "work_cert_status": wc_status,
                     "risk_tags": risk_tags,
@@ -277,14 +267,12 @@ def compute_attendance_and_focus_metrics(
     focus_count = len(focus_list)
     attendance_rate = round(attended_count / total_headcount * 100, 1) if total_headcount > 0 else 0.0
 
-    # 排序：特别关注按严重程度（加班已超时 > 加班即将超时 > 健康证 > 技能过期）
+    # 排序：特别关注按严重程度（健康证异常优先，其次上岗证/技能过期）
     def _focus_sort_key(item):
         tags = item["risk_tags"]
         return (
-            0 if "加班已超时" in tags else 1,
-            0 if "加班即将超时" in tags else 1,
             0 if "无健康证/过期" in tags else 1,
-            -item["overtime_hours"],
+            0 if "无上岗证/技能过期" in tags else 1,
             item["employee_id"],
         )
 
@@ -299,7 +287,7 @@ def compute_attendance_and_focus_metrics(
         "leave_count": leave_count,
         "focus_count": focus_count,
         "unpunched_count": max(0, total_headcount - attended_count - leave_count),
-        "max_overtime_hours": max_ot,
+        "max_overtime_hours": 0,
         "details": {
             "attended": attended_list,
             "all": all_attendance_list,

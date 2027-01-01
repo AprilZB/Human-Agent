@@ -34,12 +34,12 @@
       class="hex-node"
       :class="{ active: userStore.viewRole === 'PLANT_DIRECTOR' }"
       @click="handleSelect('PLANT_DIRECTOR')"
-      title="厂长/事业部全局战略驾驶舱"
+      title="总监/事业部全局战略驾驶舱"
     >
       <div class="hex-shape hex-gold">
         <el-icon :size="24"><Medal /></el-icon>
       </div>
-      <div class="hex-label" :class="{ 'gold-text': userStore.viewRole === 'PLANT_DIRECTOR' }">我是厂长</div>
+      <div class="hex-label" :class="{ 'gold-text': userStore.viewRole === 'PLANT_DIRECTOR' }">我是总监</div>
     </div>
   </div>
 </template>
@@ -56,15 +56,17 @@ const route = useRoute()
 
 const loginRole = computed(() => userStore.userInfo?.role || 'TEAM_LEADER')
 
+const DIRECTOR_ROLES = ['PLANT_DIRECTOR', 'SYS_ADMIN', 'EXECUTIVE_VIEWER', 'DATA_ADMIN']
+
 const showNav = computed(() =>
-  ['TEAM_LEADER', 'WORKSHOP_MANAGER', 'PLANT_DIRECTOR'].includes(loginRole.value)
+  ['TEAM_LEADER', 'WORKSHOP_MANAGER', ...DIRECTOR_ROLES].includes(loginRole.value)
 )
 const canViewManager = computed(() =>
-  ['WORKSHOP_MANAGER', 'PLANT_DIRECTOR'].includes(loginRole.value)
+  ['WORKSHOP_MANAGER', ...DIRECTOR_ROLES].includes(loginRole.value)
 )
-const canViewDirector = computed(() => loginRole.value === 'PLANT_DIRECTOR')
+const canViewDirector = computed(() => DIRECTOR_ROLES.includes(loginRole.value))
 const canDrillDown = computed(() =>
-  ['WORKSHOP_MANAGER', 'PLANT_DIRECTOR'].includes(loginRole.value)
+  ['WORKSHOP_MANAGER', ...DIRECTOR_ROLES].includes(loginRole.value)
 )
 
 const handleSelect = (role: CockpitViewRole) => {

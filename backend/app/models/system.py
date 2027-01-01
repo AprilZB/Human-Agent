@@ -56,6 +56,7 @@ class SysUser(Base):
     hashed_password = Column(String(255), nullable=False)                     # 密码哈希
     role = Column(String(50), default='EMPLOYEE', nullable=False)             # 系统角色编码（对应 sys_role.role_code）
     workshop_code = Column(String(100), nullable=True)                        # 所属车间
+    managed_business_units = Column(String(500), nullable=True)               # 管辖事业部（逗号分隔，供总监/副总按事业部隔离查看）
     department_name = Column(String(200), nullable=True)                      # 所属部门
     position = Column(String(100), nullable=True)                             # 岗位
     phone = Column(String(50), index=True, nullable=True)                     # 手机号（用于钉钉/CASDoor匹配）

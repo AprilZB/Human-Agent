@@ -66,8 +66,6 @@
           size="small"
           style="width: 180px;"
         >
-          <el-option label="加班已超时" value="加班已超时" />
-          <el-option label="加班即将超时" value="加班即将超时" />
           <el-option label="无健康证/过期" value="无健康证/过期" />
           <el-option label="无上岗证/技能过期" value="无上岗证/技能过期" />
         </el-select>
@@ -185,10 +183,8 @@ const filteredRows = computed(() => {
 })
 
 const getRiskTagType = (tag: string) => {
-  if (tag === '加班已超时') return 'danger'
-  if (tag === '加班即将超时') return 'warning'
   if (tag === '无健康证/过期') return 'danger'
-  return 'info'
+  return 'warning'
 }
 </script>
 

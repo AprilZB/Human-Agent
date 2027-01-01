@@ -13,6 +13,10 @@
               <el-option label="SAP同步" value="SAP" />
               <el-option label="手工导入" value="MANUAL" />
             </el-select>
+            <el-select v-model="materialWorkshopFilter" placeholder="全部所属车间" clearable filterable style="width: 145px" class="mr-10" @change="resetPageAndFetch">
+              <el-option label="未维护车间" value="__UNMAPPED__" />
+              <el-option v-for="w in empWorkshops" :key="w" :label="w" :value="w" />
+            </el-select>
             <el-input v-model="filters.materials" placeholder="物料编码/描述/规格/物料组" clearable style="width: 240px" class="mr-10" @keyup.enter="resetPageAndFetch" />
             <el-button type="primary" @click="resetPageAndFetch">查询</el-button>
             <el-button type="warning" plain class="mr-10" @click="handleDownloadTemplate(activeTab)">下载导入模板</el-button>
@@ -25,6 +29,18 @@
             <el-table-column prop="factory_no" label="工厂" width="80" fixed />
             <el-table-column prop="material_code" label="物料编码" width="145" fixed />
             <el-table-column prop="material_desc" label="物料描述" min-width="210" show-overflow-tooltip fixed />
+            <el-table-column prop="workshop_code" label="所属车间" width="120" align="center">
+              <template #default="scope">
+                <el-tag v-if="scope.row.workshop_code" size="small" type="primary" effect="plain">{{ scope.row.workshop_code }}</el-tag>
+                <span v-else style="color: #909399">-</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="efficiency_coefficient" label="效率系数" width="90" align="center">
+              <template #default="scope">
+                <el-tag v-if="scope.row.efficiency_coefficient != null && scope.row.efficiency_coefficient !== ''" size="small" type="success" effect="plain">{{ scope.row.efficiency_coefficient }}</el-tag>
+                <span v-else style="color: #909399">-</span>
+              </template>
+            </el-table-column>
             <el-table-column prop="dimension" label="大小/量纲" width="140" show-overflow-tooltip />
             <el-table-column prop="base_uom" label="基本单位" width="85" align="center" />
             <el-table-column prop="material_type" label="物料类型" width="95" align="center" />
@@ -58,6 +74,11 @@
                 <el-tag size="small" :type="scope.row.data_source === 'SAP' ? 'primary' : 'info'">
                   {{ scope.row.data_source === 'SAP' ? 'SAP' : '手工' }}
                 </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="76" align="center" fixed="right">
+              <template #default="scope">
+                <el-button type="primary" link size="small" @click="openMaterialEditDialog(scope.row)">编辑</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -128,6 +149,7 @@
             </el-select>
             <el-input v-model="filters.routings" placeholder="物料编码/路线编码/SAP路线组/来源订单" clearable style="width: 280px" class="mr-10" @keyup.enter="resetPageAndFetch" />
             <el-button type="primary" @click="resetPageAndFetch">查询</el-button>
+            <el-button type="primary" plain class="mr-10" @click="openPlmLink">🔗 PLM 工艺/SOP</el-button>
             <el-button type="warning" plain class="mr-10" @click="handleDownloadTemplate(activeTab)">下载导入模板</el-button>
             <el-upload :action="'/api/v1/data/routings/import'" :show-file-list="false" :before-upload="beforeImport" :on-success="handleImportSuccess" :on-error="handleImportError" class="ml-auto mr-10">
               <el-button type="success" plain>Excel 导入</el-button>
@@ -251,10 +273,24 @@
         <!-- 生产订单记录 -->
         <el-tab-pane label="生产订单记录" name="production-orders">
           <div class="filter-bar">
-            <el-select v-model="factoryFilters['production-orders']" placeholder="全部工厂" clearable style="width: 112px" class="mr-10" @change="resetPageAndFetch">
+            <el-select v-model="factoryFilters['production-orders']" placeholder="全部工厂" clearable style="width: 100px" class="mr-10" @change="resetPageAndFetch">
               <el-option v-for="f in factories" :key="f" :label="f" :value="f" />
             </el-select>
-            <el-select v-model="poStatusFilter" placeholder="全部状态" clearable style="width: 130px" class="mr-10" @change="resetPageAndFetch">
+            <el-select v-model="poWorkshopFilter" placeholder="全部车间" clearable style="width: 122px" class="mr-10" @change="resetPageAndFetch">
+              <el-option v-for="w in empWorkshops" :key="w" :label="w" :value="w" />
+            </el-select>
+            <el-date-picker
+              v-model="poDateRange"
+              type="daterange"
+              range-separator="~"
+              start-placeholder="开始日期"
+              end-placeholder="结束日期"
+              value-format="YYYY-MM-DD"
+              style="width: 225px"
+              class="mr-10"
+              @change="resetPageAndFetch"
+            />
+            <el-select v-model="poStatusFilter" placeholder="全部状态" clearable style="width: 122px" class="mr-10" @change="resetPageAndFetch">
               <el-option label="已建立 (CRTD)" value="CREATED" />
               <el-option label="已释放 (REL)" value="RELEASED" />
               <el-option label="已发料 (GMPS)" value="MATERIAL_ISSUED" />
@@ -266,21 +302,19 @@
               <el-option label="已结算" value="SETTLED" />
               <el-option label="已删除 (DLFL)" value="DELETED" />
             </el-select>
-            <el-select v-model="sourceFilters['production-orders']" placeholder="全部来源" clearable style="width: 105px" class="mr-10" @change="resetPageAndFetch">
-              <el-option label="SAP同步" value="SAP" />
-              <el-option label="手工导入" value="MANUAL" />
-            </el-select>
-            <el-input v-model="filters['production-orders']" placeholder="订单号/物料/批次/工作中心" clearable style="width: 225px" class="mr-10" @keyup.enter="resetPageAndFetch" @clear="resetPageAndFetch" />
+            <el-input v-model="filters['production-orders']" placeholder="订单号/物料/批次/工作中心" clearable style="width: 185px" class="mr-10" @keyup.enter="resetPageAndFetch" @clear="resetPageAndFetch" />
             <el-button type="primary" @click="resetPageAndFetch">查询</el-button>
-            <el-button type="warning" plain class="mr-10" @click="handleDownloadTemplate(activeTab)">下载导入模板</el-button>
             <el-upload :action="'/api/v1/data/production-orders/import'" :show-file-list="false" :before-upload="beforeImport" :on-success="handleImportSuccess" :on-error="handleImportError" class="ml-auto mr-10">
-              <el-button type="success" plain>Excel 导入</el-button>
+              <el-button type="success" plain>导入</el-button>
             </el-upload>
-            <el-button type="info" plain @click="handleExport('production-orders')">Excel 导出</el-button>
+            <el-button type="info" plain @click="handleExport('production-orders')">导出</el-button>
           </div>
           <el-table :data="tableData['production-orders']" v-loading="loading" border stripe height="calc(100vh - 300px)">
-            <el-table-column prop="factory_no" label="工厂" width="75" fixed />
-            <el-table-column prop="order_code" label="生产订单号" width="135" fixed />
+            <el-table-column prop="factory_no" label="工厂" width="70" fixed />
+            <el-table-column prop="order_code" label="生产订单号" width="130" fixed />
+            <el-table-column prop="workshop_code" label="所属车间" width="108" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.workshop_code || '-' }}</template>
+            </el-table-column>
             <el-table-column prop="order_type" label="类型" width="75" align="center" />
             <el-table-column prop="material_code" label="物料编码" width="125" show-overflow-tooltip />
             <el-table-column prop="material_desc" label="物料描述" min-width="150" show-overflow-tooltip />
@@ -334,8 +368,12 @@
               <el-option label="SAP同步" value="SAP" />
               <el-option label="手工导入" value="MANUAL" />
             </el-select>
-            <el-input v-model="filters.confirmations" placeholder="订单号/物料/确认单号/工作中心" clearable style="width: 230px" class="mr-10" @keyup.enter="resetPageAndFetch" @clear="resetPageAndFetch" />
-            <el-checkbox v-model="confValidOnly" class="mr-10" @change="resetPageAndFetch">仅有效报工</el-checkbox>
+            <el-input v-model="filters.confirmations" placeholder="订单号/物料/确认单号/工作中心" clearable style="width: 215px" class="mr-10" @keyup.enter="resetPageAndFetch" @clear="resetPageAndFetch" />
+            <el-radio-group v-model="confViewMode" size="small" class="mr-10" @change="resetPageAndFetch">
+              <el-radio-button value="merged">按订单+工序合并</el-radio-button>
+              <el-radio-button value="raw">SAP原始流水</el-radio-button>
+            </el-radio-group>
+            <el-checkbox v-if="confViewMode === 'raw'" v-model="confValidOnly" class="mr-10" @change="resetPageAndFetch">仅有效报工</el-checkbox>
             <el-button type="primary" @click="resetPageAndFetch">查询</el-button>
             <el-button type="warning" plain class="mr-10" @click="handleDownloadTemplate(activeTab)">下载导入模板</el-button>
             <el-upload :action="'/api/v1/data/confirmations/import'" :show-file-list="false" :before-upload="beforeImport" :on-success="handleImportSuccess" :on-error="handleImportError" class="ml-auto mr-10">
@@ -823,6 +861,20 @@
                 <span v-else style="color: #c0c4cc">跳过</span>
               </template>
             </el-table-column>
+            <el-table-column label="效率系数" width="90" align="center">
+              <template #default="scope">
+                <el-tag v-if="scope.row.efficiency_coefficient != null && scope.row.efficiency_coefficient !== ''" size="small" type="success" effect="plain">
+                  {{ scope.row.efficiency_coefficient }}
+                </el-tag>
+                <span v-else style="color: #909399">-</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="sap_work_center_code" label="SAP工作中心" width="135" show-overflow-tooltip>
+              <template #default="scope">
+                <span v-if="scope.row.sap_work_center_code" style="color: #38bdf8;">{{ scope.row.sap_work_center_code }}</span>
+                <span v-else style="color: #909399">-</span>
+              </template>
+            </el-table-column>
             <el-table-column label="APHR上岗证车间对照" min-width="180">
               <template #default="scope">
                 <template v-if="scope.row.aliases && scope.row.aliases.length">
@@ -839,9 +891,25 @@
                 <span v-else style="color: #909399">-</span>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="100" fixed="right" align="center">
+            <el-table-column label="状态" width="76" align="center">
               <template #default="scope">
-                <el-button type="primary" link size="small" @click="openWorkshopDialog(scope.row)">编辑矩阵</el-button>
+                <el-tag size="small" :type="scope.row.is_active === false ? 'danger' : 'success'" effect="plain">
+                  {{ scope.row.is_active === false ? '已停用' : '启用' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="136" fixed="right" align="center">
+              <template #default="scope">
+                <el-button type="primary" link size="small" :disabled="scope.row.can_edit === false" @click="openWorkshopDialog(scope.row)">编辑</el-button>
+                <el-button
+                  :type="scope.row.is_active === false ? 'success' : 'danger'"
+                  link
+                  size="small"
+                  :disabled="scope.row.can_toggle === false"
+                  @click="toggleWorkshopStatus(scope.row)"
+                >
+                  {{ scope.row.is_active === false ? '启用' : '停用' }}
+                </el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -1058,13 +1126,65 @@
         <el-form-item label="L3 部门负责人">
           <el-input v-model="wsForm.dept_head_name" placeholder="姓名或工号（为空则汇报流程自动跳过）" clearable />
         </el-form-item>
+        <el-form-item label="效率系数">
+          <el-input
+            v-model="wsForm.efficiency_coefficient"
+            placeholder="如：后部备件 0.18、中包装车间 0.172（留空暂不计算）"
+            clearable
+          />
+        </el-form-item>
         <el-form-item label="SAP工作中心">
-          <el-input v-model="wsForm.sap_work_center_code" placeholder="可选，SAP 工作中心对照编码" clearable />
+          <el-select
+            v-model="wsForm.sap_work_centers"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            collapse-tags
+            collapse-tags-tooltip
+            :max-collapse-tags="5"
+            placeholder="选择或输入该车间对应的 SAP 工作中心编码（支持多选）"
+            style="width: 100%;"
+          >
+            <el-option
+              v-for="wc in sapWorkCenterOptions"
+              :key="wc.work_center"
+              :label="`${wc.work_center}（${wc.op_count}道工序）`"
+              :value="wc.work_center"
+            />
+          </el-select>
         </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="wsDialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="wsSaving" @click="saveWorkshopMatrix">保存并同步角色权限</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 物料归属车间与效率系数编辑弹窗 -->
+    <el-dialog v-model="matDialogVisible" title="维护物料所属车间与效率系数" width="480px" destroy-on-close>
+      <el-form :model="matForm" label-width="105px">
+        <el-form-item label="物料编码">
+          <el-input :model-value="`${matForm.material_code} (${matForm.factory_no})`" disabled />
+        </el-form-item>
+        <el-form-item label="物料描述">
+          <el-input :model-value="matForm.material_desc" disabled />
+        </el-form-item>
+        <el-form-item label="所属车间">
+          <el-select v-model="matForm.workshop_code" placeholder="选择归属正式车间（物料不跨车间）" clearable filterable style="width: 100%;">
+            <el-option v-for="w in empWorkshops" :key="w" :label="w" :value="w" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="效率系数">
+          <el-input v-model="matForm.efficiency_coefficient" placeholder="如：0.172（留空则回退车间系数）" clearable />
+        </el-form-item>
+        <el-form-item label="多工厂同步">
+          <el-checkbox v-model="matForm.sync_all_factories">同步应用到该物料编码下所有工厂记录</el-checkbox>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="matDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="matSaving" @click="saveMaterialAttrs">保存</el-button>
       </template>
     </el-dialog>
 
@@ -1208,6 +1328,33 @@ const ORDER_STATUS_META: Record<string, { label: string; tag: string }> = {
 
 const getOrderStatusLabel = (code?: string) => (code && ORDER_STATUS_META[code]?.label) || code || '-'
 const getOrderStatusTag = (code?: string) => ((code && ORDER_STATUS_META[code]?.tag) || 'info') as any
+
+const poWorkshopFilter = ref('')
+const poDateRange = ref<string[] | null>(null)
+const confViewMode = ref<'merged' | 'raw'>('merged')
+
+const openPlmLink = () => {
+  window.open('http://plm.microport.com.cn/Windchill/', '_blank', 'noopener,noreferrer')
+}
+
+const toggleWorkshopStatus = async (row: any) => {
+  const nextActive = row.is_active === false
+  const actionLabel = nextActive ? '启用' : '停用'
+  try {
+    await ElMessageBox.confirm(`确认${actionLabel}车间【${row.workshop_name || row.workshop_code}】吗？`, '车间状态确认', {
+      type: nextActive ? 'info' : 'warning',
+      confirmButtonText: `确认${actionLabel}`,
+      cancelButtonText: '取消',
+    })
+    await axios.patch(`/api/v1/data/workshops/${encodeURIComponent(row.workshop_code)}/status`, { is_active: nextActive })
+    ElMessage.success(`已${actionLabel}车间【${row.workshop_name || row.workshop_code}】`)
+    fetchData()
+  } catch (e: any) {
+    if (e !== 'cancel') {
+      ElMessage.error(e?.response?.data?.error || `${actionLabel}失败`)
+    }
+  }
+}
 
 const openOrderDetail = async (row: any) => {
   orderDetailVisible.value = true
@@ -1394,11 +1541,20 @@ const fetchData = async () => {
     }
     if (factoryFilters[tab]) params.factory_no = factoryFilters[tab]
     if (sourceFilters[tab]) params.data_source = sourceFilters[tab]
-    if (tab === 'confirmations' && confValidOnly.value) {
-      params.valid_only = 'true'
+    if (tab === 'materials' && materialWorkshopFilter.value) {
+      params.workshop_code = materialWorkshopFilter.value
     }
-    if (tab === 'production-orders' && poStatusFilter.value) {
-      params.status = poStatusFilter.value
+    if (tab === 'confirmations') {
+      params.view_mode = confViewMode.value
+      if (confValidOnly.value) params.valid_only = 'true'
+    }
+    if (tab === 'production-orders') {
+      if (poStatusFilter.value) params.status = poStatusFilter.value
+      if (poWorkshopFilter.value) params.workshop_code = poWorkshopFilter.value
+      if (Array.isArray(poDateRange.value) && poDateRange.value.length === 2) {
+        params.start_date = poDateRange.value[0]
+        params.end_date = poDateRange.value[1]
+      }
     }
     if (tab === 'employees') {
       Object.assign(params, buildEmployeeFilterParams())
@@ -1567,7 +1723,58 @@ const handleLedgerImportSuccess = (res: any) => {
 }
 
 const wsDialogVisible = ref(false)
+const materialWorkshopFilter = ref('')
+const matDialogVisible = ref(false)
+const matSaving = ref(false)
+const matForm = reactive({
+  factory_no: '',
+  material_code: '',
+  material_desc: '',
+  workshop_code: '',
+  efficiency_coefficient: '',
+  sync_all_factories: true,
+})
+const openMaterialEditDialog = (row: any) => {
+  matForm.factory_no = row.factory_no || ''
+  matForm.material_code = row.material_code || ''
+  matForm.material_desc = row.material_desc || ''
+  matForm.workshop_code = row.workshop_code || ''
+  matForm.efficiency_coefficient = row.efficiency_coefficient != null ? String(row.efficiency_coefficient) : ''
+  matForm.sync_all_factories = true
+  matDialogVisible.value = true
+}
+const saveMaterialAttrs = async () => {
+  matSaving.value = true
+  try {
+    await axios.put(
+      `/api/v1/data/materials/${encodeURIComponent(matForm.factory_no)}/${encodeURIComponent(matForm.material_code)}`,
+      {
+        workshop_code: matForm.workshop_code || '',
+        efficiency_coefficient: matForm.efficiency_coefficient.trim() === '' ? null : Number(matForm.efficiency_coefficient.trim()),
+        sync_all_factories: matForm.sync_all_factories,
+      }
+    )
+    ElMessage.success('物料所属车间与效率系数已保存')
+    matDialogVisible.value = false
+    fetchData()
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.error || '保存失败')
+  } finally {
+    matSaving.value = false
+  }
+}
+
 const wsSaving = ref(false)
+const sapWorkCenterOptions = ref<Array<{ work_center: string; op_count: number }>>([])
+const loadSapWorkCenterOptions = async () => {
+  if (sapWorkCenterOptions.value.length > 0) return
+  try {
+    const res = await axios.get('/api/v1/report/production/options')
+    sapWorkCenterOptions.value = res.data.sap_work_centers || []
+  } catch {
+    sapWorkCenterOptions.value = []
+  }
+}
 const wsForm = reactive({
   isEdit: false,
   workshop_code: '',
@@ -1577,10 +1784,13 @@ const wsForm = reactive({
   supervisor_name: '',
   manager_name: '',
   dept_head_name: '',
+  efficiency_coefficient: '',
   sap_work_center_code: '',
+  sap_work_centers: [] as string[],
 })
 
 const openWorkshopDialog = (row: any) => {
+  loadSapWorkCenterOptions()
   if (row) {
     wsForm.isEdit = true
     wsForm.workshop_code = row.workshop_code || ''
@@ -1590,7 +1800,12 @@ const openWorkshopDialog = (row: any) => {
     wsForm.supervisor_name = row.supervisor_name || ''
     wsForm.manager_name = row.manager_name || ''
     wsForm.dept_head_name = row.dept_head_name || ''
+    wsForm.efficiency_coefficient = row.efficiency_coefficient != null ? String(row.efficiency_coefficient) : ''
     wsForm.sap_work_center_code = row.sap_work_center_code || ''
+    wsForm.sap_work_centers = (row.sap_work_center_code || '')
+      .split(/[,，;；\s]+/)
+      .map((s: string) => s.trim())
+      .filter(Boolean)
   } else {
     wsForm.isEdit = false
     wsForm.workshop_code = ''
@@ -1600,7 +1815,9 @@ const openWorkshopDialog = (row: any) => {
     wsForm.supervisor_name = ''
     wsForm.manager_name = ''
     wsForm.dept_head_name = ''
+    wsForm.efficiency_coefficient = ''
     wsForm.sap_work_center_code = ''
+    wsForm.sap_work_centers = []
   }
   wsDialogVisible.value = true
 }
@@ -1625,7 +1842,8 @@ const saveWorkshopMatrix = async () => {
       supervisor_name: wsForm.supervisor_name.trim(),
       manager_name: wsForm.manager_name.trim(),
       dept_head_name: wsForm.dept_head_name.trim(),
-      sap_work_center_code: wsForm.sap_work_center_code.trim(),
+      efficiency_coefficient: wsForm.efficiency_coefficient.trim() === '' ? null : Number(wsForm.efficiency_coefficient.trim()),
+      sap_work_center_code: wsForm.sap_work_centers.map(s => s.trim().toUpperCase()).filter(Boolean).join(','),
     }
     if (wsForm.isEdit) {
       await axios.put(`/api/v1/data/workshops/${encodeURIComponent(wsForm.workshop_code.trim())}`, payload)

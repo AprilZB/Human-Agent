@@ -138,6 +138,8 @@ HEADER_MAPPING = {
     "SAP对照码": "sap_group_code",
     "物料组名称": "group_name",
     "车间编码": "workshop_code",
+    "所属车间": "workshop_code",
+    "效率系数": "efficiency_coefficient",
     "车间名称": "workshop_name",
     "SAP工作中心对照": "sap_work_center_code",
     "路线编码": "routing_code",
@@ -193,11 +195,16 @@ def get_materials():
         q = db.query(md.BaseMaterial)
         factory_no = request.args.get('factory_no', '').strip()
         data_source = request.args.get('data_source', '').strip()
+        workshop_code = request.args.get('workshop_code', '').strip()
         keyword = request.args.get('keyword', '').strip()
         if factory_no:
             q = q.filter(md.BaseMaterial.factory_no == factory_no)
         if data_source:
             q = q.filter(md.BaseMaterial.data_source == data_source)
+        if workshop_code == '__UNMAPPED__':
+            q = q.filter(or_(md.BaseMaterial.workshop_code.is_(None), md.BaseMaterial.workshop_code == ''))
+        elif workshop_code:
+            q = q.filter(md.BaseMaterial.workshop_code == workshop_code)
         if keyword:
             q = q.filter(or_(
                 md.BaseMaterial.material_code.like(f"%{keyword}%"),
@@ -210,6 +217,46 @@ def get_materials():
         res = paginate(q)
         res['records'] = [clean_dict(r) for r in res['records']]
         return jsonify(res)
+    finally:
+        db.close()
+
+
+@data_bp.route("/materials/<factory_no>/<path:material_code>", methods=["PUT"])
+def update_material_workshop_attrs(factory_no, material_code):
+    """维护物料主数据的归属正式车间（物料不跨车间）及物料级效率系数"""
+    data = request.get_json(silent=True) or {}
+    ws_code = str(data.get("workshop_code") or "").strip() or None
+    raw_coef = data.get("efficiency_coefficient")
+    if raw_coef is None or str(raw_coef).strip() == "":
+        coef_val = None
+    else:
+        try:
+            coef_val = round(float(raw_coef), 4)
+        except Exception:
+            return jsonify({"error": "效率系数必须为有效数字"}), 400
+    sync_all_factories = bool(data.get("sync_all_factories", True))
+
+    db = SessionLocal()
+    try:
+        if sync_all_factories:
+            rows = db.query(md.BaseMaterial).filter(md.BaseMaterial.material_code == material_code).all()
+        else:
+            rows = db.query(md.BaseMaterial).filter(
+                md.BaseMaterial.factory_no == factory_no,
+                md.BaseMaterial.material_code == material_code,
+            ).all()
+        if not rows:
+            return jsonify({"error": "未找到对应物料记录"}), 404
+        for r in rows:
+            r.workshop_code = ws_code
+            r.efficiency_coefficient = coef_val
+        db.commit()
+        return jsonify({
+            "message": f"已更新 {len(rows)} 条工厂物料记录",
+            "updated": len(rows),
+            "workshop_code": ws_code,
+            "efficiency_coefficient": coef_val,
+        })
     finally:
         db.close()
 
@@ -548,12 +595,16 @@ def get_employees():
 def get_production_orders():
     db = SessionLocal()
     try:
+        from app.services.workshop_mapping import load_workshop_mapping_context, resolve_material_workshop
         q = db.query(prod.BizProductionOrder)
         keyword = (request.args.get('keyword') or '').strip()
         factory_no = (request.args.get('factory_no') or '').strip()
         data_source = (request.args.get('data_source') or '').strip()
         order_type = (request.args.get('order_type') or '').strip()
         status = (request.args.get('status') or '').strip()
+        workshop_code = (request.args.get('workshop_code') or '').strip()
+        start_date = (request.args.get('start_date') or '').strip()
+        end_date = (request.args.get('end_date') or '').strip()
 
         if factory_no:
             q = q.filter(prod.BizProductionOrder.factory_no == factory_no)
@@ -566,6 +617,30 @@ def get_production_orders():
                 prod.BizProductionOrder.status == status,
                 prod.BizProductionOrder.sap_status_codes.like(f"%{status}%"),
             ))
+        if start_date:
+            q = q.filter(prod.BizProductionOrder.plan_start_time >= start_date)
+        if end_date:
+            q = q.filter(prod.BizProductionOrder.plan_start_time <= f"{end_date} 23:59:59")
+        if workshop_code:
+            # 优先匹配该车间归属物料，兜底匹配该车间配置的 SAP 工作中心
+            ws_mats = [
+                r[0] for r in db.query(md.BaseMaterial.material_code)
+                .filter(md.BaseMaterial.workshop_code == workshop_code)
+                .distinct().all() if r[0]
+            ]
+            ws_obj = db.query(md.BaseWorkshop).filter(md.BaseWorkshop.workshop_code == workshop_code).first()
+            wcs = [
+                c.strip() for c in str(ws_obj.sap_work_center_code or "").split(",") if c.strip()
+            ] if ws_obj else []
+            conds = []
+            if ws_mats:
+                conds.append(prod.BizProductionOrder.material_code.in_(ws_mats))
+            for wc in wcs:
+                conds.append(prod.BizProductionOrder.work_centers.like(f"%{wc}%"))
+            if conds:
+                q = q.filter(or_(*conds))
+            else:
+                q = q.filter(prod.BizProductionOrder.order_code == "__NONE__")
         if keyword:
             q = q.filter(or_(
                 prod.BizProductionOrder.order_code.like(f"%{keyword}%"),
@@ -578,16 +653,28 @@ def get_production_orders():
         res = paginate(q)
         recs = [clean_dict(r) for r in res['records']]
 
-        # 顺带补齐物料描述
+        # 补齐物料描述与归属车间
+        ws_ctx = load_workshop_mapping_context(db)
         mat_codes = list({r.get('material_code') for r in recs if r.get('material_code')})
         if mat_codes:
-            mats = db.query(md.BaseMaterial.factory_no, md.BaseMaterial.material_code, md.BaseMaterial.material_desc).filter(
+            mats = db.query(
+                md.BaseMaterial.factory_no,
+                md.BaseMaterial.material_code,
+                md.BaseMaterial.material_desc,
+                md.BaseMaterial.workshop_code,
+            ).filter(
                 md.BaseMaterial.material_code.in_(mat_codes)
             ).all()
             fac_mat_desc = {(m.factory_no, m.material_code): m.material_desc for m in mats}
             any_mat_desc = {m.material_code: m.material_desc for m in mats}
             for r in recs:
                 r['material_desc'] = fac_mat_desc.get((r.get('factory_no'), r.get('material_code'))) or any_mat_desc.get(r.get('material_code'), '')
+                r['workshop_code'] = resolve_material_workshop(
+                    material_code=r.get('material_code'),
+                    factory_no=r.get('factory_no'),
+                    work_center_code=r.get('work_centers'),
+                    ctx=ws_ctx,
+                ) or ''
         res['records'] = recs
         return jsonify(res)
     finally:
@@ -785,6 +872,15 @@ def get_workshops():
 
         _, formal_to_ext = get_workshop_alias_maps(db, source_system=None)
 
+        # 计算当前登录人可维护车间权限（班组长/车间经理仅可编辑自己管辖的车间）
+        from app.api.report import _get_current_report_user
+        from app.services.aphr_service import resolve_operator_personnel_scope
+        cur_user = _get_current_report_user(db)
+        scope = resolve_operator_personnel_scope(db, cur_user) if cur_user else {"allowed_workshops": None}
+        allowed_ws = scope.get("allowed_workshops")
+        cur_role = (cur_user.role if cur_user else "SYS_ADMIN") or ""
+        is_high_role = cur_role in ("SYS_ADMIN", "PLANT_DIRECTOR")
+
         records = []
         for w in res['records']:
             d = clean_dict(w if isinstance(w, dict) else w.__dict__)
@@ -806,6 +902,9 @@ def get_workshops():
             d['direct_leaders'] = direct_leaders
             d['reporting_steps'] = steps
             d['aliases'] = formal_to_ext.get(wcode, [])
+            in_my_scope = (allowed_ws is None) or (wcode in allowed_ws)
+            d['can_edit'] = is_high_role or (cur_role in ("WORKSHOP_MANAGER", "TEAM_LEADER") and in_my_scope)
+            d['can_toggle'] = is_high_role or (cur_role == "WORKSHOP_MANAGER" and in_my_scope)
             records.append(d)
 
         res['records'] = records
@@ -822,6 +921,8 @@ def upsert_workshop_matrix(workshop_code=None):
         MANAGE_LEVEL_TO_ROLE,
         sync_workshop_manager_user_roles,
     )
+    from app.api.report import _get_current_report_user
+    from app.services.aphr_service import resolve_operator_personnel_scope
     data = request.get_json(silent=True) or {}
     wcode = (workshop_code or data.get("workshop_code") or data.get("workshop_name") or "").strip()
     if not wcode:
@@ -829,6 +930,15 @@ def upsert_workshop_matrix(workshop_code=None):
 
     db = SessionLocal()
     try:
+        # 权限校验：班组长/车间经理仅可编辑自己管辖的车间；新增车间需经理及以上或管理员
+        cur_user = _get_current_report_user(db)
+        if cur_user and cur_user.role not in ("SYS_ADMIN", "PLANT_DIRECTOR"):
+            scope = resolve_operator_personnel_scope(db, cur_user)
+            allowed_ws = scope.get("allowed_workshops") or set()
+            if request.method == "POST" and not workshop_code:
+                return jsonify({"error": "仅系统管理员或总监可新增车间"}), 403
+            if wcode not in allowed_ws:
+                return jsonify({"error": f"您无权维护车间【{wcode}】，仅可编辑自己管辖的车间信息"}), 403
         ws_obj = db.query(md.BaseWorkshop).filter(md.BaseWorkshop.workshop_code == wcode).first()
         if not ws_obj:
             ws_obj = md.BaseWorkshop(workshop_code=wcode, workshop_name=wcode)
@@ -843,6 +953,15 @@ def upsert_workshop_matrix(workshop_code=None):
             ws_obj.cost_centers = ",".join(cc) if isinstance(cc, list) else (str(cc or "").strip() or None)
         if "sap_work_center_code" in data:
             ws_obj.sap_work_center_code = str(data.get("sap_work_center_code") or "").strip() or None
+        if "efficiency_coefficient" in data:
+            raw_coef = data.get("efficiency_coefficient")
+            if raw_coef is None or str(raw_coef).strip() == "":
+                ws_obj.efficiency_coefficient = None
+            else:
+                try:
+                    ws_obj.efficiency_coefficient = round(float(raw_coef), 4)
+                except Exception:
+                    return jsonify({"error": "效率系数必须为有效数字"}), 400
         if "is_active" in data:
             ws_obj.is_active = bool(data["is_active"])
 
@@ -929,6 +1048,33 @@ def upsert_workshop_matrix(workshop_code=None):
     except Exception as e:
         db.rollback()
         return jsonify({"error": f"保存车间矩阵失败: {str(e)}"}), 500
+    finally:
+        db.close()
+
+
+@data_bp.route("/workshops/<path:workshop_code>/status", methods=["PATCH"])
+def toggle_workshop_status(workshop_code):
+    """启用或停用车间（管理员/总监/本车间经理可操作）"""
+    from app.api.report import _get_current_report_user
+    from app.services.aphr_service import resolve_operator_personnel_scope
+    db = SessionLocal()
+    try:
+        ws = db.query(md.BaseWorkshop).filter(md.BaseWorkshop.workshop_code == workshop_code).first()
+        if not ws:
+            return jsonify({"error": f"车间不存在：{workshop_code}"}), 404
+        cur_user = _get_current_report_user(db)
+        if cur_user and cur_user.role not in ("SYS_ADMIN", "PLANT_DIRECTOR"):
+            scope = resolve_operator_personnel_scope(db, cur_user)
+            allowed_ws = scope.get("allowed_workshops") or set()
+            if cur_user.role != "WORKSHOP_MANAGER" or workshop_code not in allowed_ws:
+                return jsonify({"error": "无权启停该车间（仅管理员、总监或本车间经理可操作）"}), 403
+        data = request.get_json(silent=True) or {}
+        if "is_active" in data:
+            ws.is_active = bool(data["is_active"])
+        else:
+            ws.is_active = not bool(ws.is_active)
+        db.commit()
+        return jsonify({"success": True, "workshop_code": workshop_code, "is_active": bool(ws.is_active)})
     finally:
         db.close()
 
@@ -1377,6 +1523,7 @@ TEMPLATE_CONFIG = {
         "filename": "物料档案导入模板.xlsx",
         "sample": [{
             "物料编码": "C.DF.26A", "物料描述": "PIONEER球囊扩张导管（国内）PI13020",
+            "所属车间": "中包装车间", "效率系数": 0.172,
             "物料组": "D.0B.13E-1", "基本单位": "PCS", "特定工厂状态": "01",
             "有效起始期": "2026-01-01", "安全库存": 100, "库存默认地点": "W01"
         }]
@@ -1430,6 +1577,7 @@ TEMPLATE_CONFIG = {
 REVERSE_HEADER_MAPPING = {
     "materials": {
         "factory_no": "工厂编码", "material_code": "物料编码", "material_desc": "物料描述",
+        "workshop_code": "所属车间", "efficiency_coefficient": "效率系数",
         "dimension": "大小/量纲", "material_group_code": "物料组", "material_group_desc": "物料组描述",
         "material_type": "物料类型", "base_uom": "基本单位", "plant_status": "特定工厂状态",
         "purchase_type": "采购类型", "special_purchase_type": "特殊采购类",
@@ -1506,14 +1654,16 @@ def get_confirmations():
         factory_no = (request.args.get('factory_no') or request.args.get('plant') or '').strip()
         data_source = (request.args.get('data_source') or '').strip()
         valid_only = (request.args.get('valid_only') or '').strip().lower() in ('1', 'true', 'yes')
+        view_mode = (request.args.get('view_mode') or 'merged').strip().lower()  # merged(默认按订单+工序合并数量和工时) | raw(SAP原始流水)
+
         if factory_no:
             q = q.filter(prod.BizProductionConfirmation.plant == factory_no)
         if data_source:
             q = q.filter(prod.BizProductionConfirmation.data_source == data_source)
-        if valid_only:
+        if valid_only or view_mode == 'merged':
             q = q.filter(
-                prod.BizProductionConfirmation.reversed_flag == 'N',
-                prod.BizProductionConfirmation.cancel_flag == 'N',
+                or_(prod.BizProductionConfirmation.reversed_flag.is_(None), prod.BizProductionConfirmation.reversed_flag.in_(['', 'N', '0'])),
+                or_(prod.BizProductionConfirmation.cancel_flag.is_(None), prod.BizProductionConfirmation.cancel_flag.in_(['', 'N', '0'])),
             )
         if keyword:
             q = q.filter(or_(
@@ -1524,9 +1674,79 @@ def get_confirmations():
                 prod.BizProductionConfirmation.employee_name.like(f"%{keyword}%"),
                 prod.BizProductionConfirmation.process_name.like(f"%{keyword}%"),
             ))
+
+        if view_mode == 'merged':
+            page = max(1, int(request.args.get('page', 1)))
+            page_size = min(200, max(10, int(request.args.get('size') or request.args.get('page_size') or 20)))
+            grouped = (
+                q.with_entities(
+                    prod.BizProductionConfirmation.plant.label("plant"),
+                    prod.BizProductionConfirmation.order_code.label("order_code"),
+                    prod.BizProductionConfirmation.operation_activity.label("operation_activity"),
+                    func.max(prod.BizProductionConfirmation.material_code).label("material_code"),
+                    func.max(prod.BizProductionConfirmation.process_name).label("process_name"),
+                    func.max(prod.BizProductionConfirmation.work_center_code).label("work_center_code"),
+                    func.sum(prod.BizProductionConfirmation.yield_quantity).label("yield_quantity"),
+                    func.sum(prod.BizProductionConfirmation.scrap_quantity).label("scrap_quantity"),
+                    func.max(prod.BizProductionConfirmation.confirmation_unit).label("confirmation_unit"),
+                    func.max(prod.BizProductionConfirmation.unit).label("unit"),
+                    func.sum(prod.BizProductionConfirmation.work_hours).label("work_hours"),
+                    func.max(prod.BizProductionConfirmation.work_hours_unit).label("work_hours_unit"),
+                    func.max(prod.BizProductionConfirmation.final_confirmation).label("final_confirmation"),
+                    func.max(prod.BizProductionConfirmation.confirmation_no).label("confirmation_no"),
+                    func.count(prod.BizProductionConfirmation.id).label("merged_count"),
+                    func.max(prod.BizProductionConfirmation.posting_date).label("posting_date"),
+                    func.max(prod.BizProductionConfirmation.exec_datetime).label("exec_datetime"),
+                    func.max(prod.BizProductionConfirmation.employee_name).label("employee_name"),
+                    func.max(prod.BizProductionConfirmation.deviation_reason_desc).label("deviation_reason_desc"),
+                    func.max(prod.BizProductionConfirmation.data_source).label("data_source"),
+                )
+                .group_by(
+                    prod.BizProductionConfirmation.plant,
+                    prod.BizProductionConfirmation.order_code,
+                    prod.BizProductionConfirmation.operation_activity,
+                )
+            )
+            total = db.query(func.count()).select_from(grouped.subquery()).scalar() or 0
+            rows = (
+                grouped.order_by(func.max(prod.BizProductionConfirmation.exec_datetime).desc(), prod.BizProductionConfirmation.order_code.desc())
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+                .all()
+            )
+            recs = []
+            for r in rows:
+                recs.append({
+                    "plant": r.plant,
+                    "order_code": r.order_code,
+                    "operation_activity": r.operation_activity,
+                    "material_code": r.material_code,
+                    "process_name": r.process_name,
+                    "work_center_code": r.work_center_code,
+                    "yield_quantity": float(r.yield_quantity or 0),
+                    "scrap_quantity": float(r.scrap_quantity or 0),
+                    "confirmation_unit": r.confirmation_unit,
+                    "unit": r.unit,
+                    "work_hours": float(r.work_hours or 0),
+                    "work_hours_unit": r.work_hours_unit or "MIN",
+                    "final_confirmation": r.final_confirmation,
+                    "confirmation_no": r.confirmation_no,
+                    "counter": f"合并{r.merged_count}笔",
+                    "merged_count": int(r.merged_count or 1),
+                    "posting_date": str(r.posting_date) if r.posting_date else "",
+                    "exec_datetime": r.exec_datetime.isoformat() if hasattr(r.exec_datetime, 'isoformat') else (str(r.exec_datetime) if r.exec_datetime else ""),
+                    "employee_name": r.employee_name,
+                    "reversed_flag": "N",
+                    "cancel_flag": "N",
+                    "deviation_reason_desc": r.deviation_reason_desc,
+                    "data_source": r.data_source,
+                })
+            return jsonify({"total": total, "page": page, "page_size": page_size, "records": recs, "view_mode": "merged"})
+
         q = q.order_by(prod.BizProductionConfirmation.exec_datetime.desc(), prod.BizProductionConfirmation.id.desc())
         res = paginate(q)
         res['records'] = [clean_dict(r) for r in res['records']]
+        res['view_mode'] = 'raw'
         return jsonify(res)
     finally:
         db.close()

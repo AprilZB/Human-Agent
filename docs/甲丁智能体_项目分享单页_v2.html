@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>甲丁智能体（Human-Agent）项目经验分享 · 单页PPT预览 (V2)</title>
+  <style>
+    :root {
+      --page-bg: #e2e8f0;
+      --slide-bg: #f8fafc;
+      --header-bg: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      --header-text: #ffffff;
+      --header-sub: #bfdbfe;
+      --card-bg: #ffffff;
+      --card-border: #dbeafe;
+      --card-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+      --text-main: #0f172a;
+      --text-body: #334155;
+      --text-muted: #64748b;
+      --accent-blue: #1d4ed8;
+      --accent-cyan: #0284c7;
+      --accent-teal: #0f766e;
+      --accent-amber: #d97706;
+      --accent-red: #dc2626;
+      --pill-bg: #eff6ff;
+      --pill-text: #1d4ed8;
+      --pain-bg: #fef2f2;
+      --pain-border: #fecaca;
+      --pain-text: #991b1b;
+      --solve-bg: #f0fdf4;
+      --solve-border: #bbf7d0;
+      --solve-text: #166534;
+      --kpi-bg: linear-gradient(180deg, #ffffff 0%, #f0f9ff 100%);
+      --exp-bg: linear-gradient(135deg, #0f172a 0%, #172554 100%);
+      --exp-card-bg: rgba(255, 255, 255, 0.08);
+      --exp-card-border: rgba(147, 197, 253, 0.25);
+      --exp-title: #38bdf8;
+      --exp-text: #e2e8f0;
+    }
+
+    body.theme-dark {
+      --page-bg: #020617;
+      --slide-bg: #06132b;
+      --header-bg: linear-gradient(135deg, #040e22 0%, #0b224e 100%);
+      --header-text: #ffffff;
+      --header-sub: #93c5fd;
+      --card-bg: #0b224e;
+      --card-border: #1e40af;
+      --card-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+      --text-main: #f8fafc;
+      --text-body: #dbeafe;
+      --text-muted: #93c5fd;
+      --accent-blue: #38bdf8;
+      --accent-cyan: #00e5ff;
+      --accent-teal: #4ade80;
+      --accent-amber: #facc15;
+      --accent-red: #fb7185;
+      --pill-bg: rgba(0, 229, 255, 0.14);
+      --pill-text: #00e5ff;
+      --pain-bg: rgba(244, 63, 94, 0.14);
+      --pain-border: rgba(244, 63, 94, 0.35);
+      --pain-text: #fda4af;
+      --solve-bg: rgba(34, 197, 94, 0.12);
+      --solve-border: rgba(74, 222, 128, 0.32);
+      --solve-text: #86efac;
+      --kpi-bg: linear-gradient(180deg, #0f2b60 0%, #0b224e 100%);
+      --exp-bg: linear-gradient(135deg, #0b224e 0%, #102e66 100%);
+      --exp-card-bg: rgba(6, 19, 43, 0.55);
+      --exp-card-border: rgba(0, 229, 255, 0.28);
+      --exp-title: #facc15;
+      --exp-text: #dbeafe;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+      background: var(--page-bg);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      gap: 12px;
+    }
+
+    /* Preview Toolbar (outside slide) */
+    .toolbar {
+      width: 1280px;
+      max-width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      color: #475569;
+    }
+    body.theme-dark .toolbar {
+      color: #94a3b8;
+    }
+    .toolbar-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .btn {
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn:hover {
+      background: #eff6ff;
+      border-color: #3b82f6;
+      color: #1d4ed8;
+    }
+    .btn.active {
+      background: #1d4ed8;
+      border-color: #1d4ed8;
+      color: #ffffff;
+    }
+
+    /* 16:9 Slide Canvas */
+    .slide {
+      width: 1280px;
+      height: 720px;
+      background: var(--slide-bg);
+      border-radius: 10px;
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    /* Top Header */
+    .header {
+      height: 76px;
+      background: var(--header-bg);
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 3px solid #00e5ff;
+      flex-shrink: 0;
+    }
+    .header-left {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .header-title-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .header-tag {
+      background: rgba(0, 229, 255, 0.18);
+      border: 1px solid rgba(0, 229, 255, 0.55);
+      color: #38bdf8;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: 999px;
+      letter-spacing: 0.5px;
+    }
+    .header h1 {
+      font-size: 23px;
+      font-weight: 700;
+      color: var(--header-text);
+      letter-spacing: 0.5px;
+    }
+    .header-sub {
+      font-size: 12.5px;
+      color: var(--header-sub);
+    }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .meta-badge {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #e2e8f0;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      text-align: right;
+      line-height: 1.35;
+    }
+    .meta-badge strong {
+      color: #facc15;
+      font-size: 12.5px;
+    }
+
+    /* Main Content Container */
+    .content {
+      flex: 1;
+      padding: 14px 24px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+    }
+
+    /* Section Header Helper */
+    .sec-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .sec-num {
+      background: var(--accent-blue);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 4px;
+    }
+    body.theme-dark .sec-num {
+      color: #06132b;
+    }
+    .sec-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+    .sec-note {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-left: auto;
+    }
+
+    /* Row 1: Goal + Outcomes */
+    .row-top {
+      display: grid;
+      grid-template-columns: 430px 1fr;
+      gap: 14px;
+      height: 152px;
+    }
+    .panel {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 12px 15px;
+      box-shadow: var(--card-shadow);
+      display: flex;
+      flex-direction: column;
+    }
+    .goal-desc {
+      font-size: 12.5px;
+      color: var(--text-body);
+      line-height: 1.55;
+      margin-bottom: 9px;
+    }
+    .goal-desc strong {
+      color: var(--accent-blue);
+    }
+    .goal-pills {
+      display: flex;
+      gap: 7px;
+      margin-top: auto;
+      flex-wrap: wrap;
+    }
+    .pill {
+      background: var(--pill-bg);
+      color: var(--pill-text);
+      border: 1px solid var(--card-border);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 6px;
+    }
+
+    /* KPI Grid inside Outcomes */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      flex: 1;
+    }
+    .kpi-card {
+      background: var(--kpi-bg);
+      border: 1px solid var(--card-border);
+      border-top: 3px solid var(--accent-blue);
+      border-radius: 8px;
+      padding: 9px 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .kpi-card.c2 { border-top-color: var(--accent-teal); }
+    .kpi-card.c3 { border-top-color: var(--accent-cyan); }
+    .kpi-card.c4 { border-top-color: var(--accent-amber); }
+
+    .kpi-val {
+      font-size: 21px;
+      font-weight: 800;
+      color: var(--accent-blue);
+      line-height: 1.15;
+    }
+    .kpi-card.c2 .kpi-val { color: var(--accent-teal); }
+    .kpi-card.c3 .kpi-val { color: var(--accent-cyan); }
+    .kpi-card.c4 .kpi-val { color: var(--accent-amber); }
+
+    .kpi-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-main);
+      margin-top: 4px;
+    }
+    .kpi-sub {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+      line-height: 1.3;
+    }
+
+    /* Row 2: 5 Challenges & Breakthroughs */
+    .row-mid {
+      flex: 1;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 12px 15px 13px;
+      box-shadow: var(--card-shadow);
+      display: flex;
+      flex-direction: column;
+    }
+    .battle-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 11px;
+      flex: 1;
+    }
+    .battle-card {
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 9px 10px;
+      display: flex;
+      flex-direction: column;
+      background: var(--slide-bg);
+      gap: 6px;
+    }
+    .battle-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .battle-idx {
+      font-size: 10.5px;
+      font-weight: 800;
+      color: var(--accent-red);
+      letter-spacing: 0.4px;
+    }
+    .battle-topic {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: var(--text-main);
+    }
+    .pain-box {
+      background: var(--pain-bg);
+      border: 1px solid var(--pain-border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 11.2px;
+      color: var(--pain-text);
+      line-height: 1.4;
+      min-height: 56px;
+    }
+    .pain-box b {
+      display: block;
+      font-size: 10px;
+      opacity: 0.85;
+      margin-bottom: 2px;
+    }
+    .arrow-divider {
+      text-align: center;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--accent-teal);
+      line-height: 1;
+    }
+    .solve-box {
+      background: var(--solve-bg);
+      border: 1px solid var(--solve-border);
+      border-radius: 6px;
+      padding: 7px 8px;
+      font-size: 11.3px;
+      color: var(--text-body);
+      line-height: 1.45;
+      flex: 1;
+    }
+    body.theme-dark .solve-box {
+      color: #dbeafe;
+    }
+    .solve-title {
+      font-size: 11.5px;
+      font-weight: 800;
+      color: var(--solve-text);
+      margin-bottom: 3px;
+    }
+
+    /* Row 3: Replicable Experience */
+    .row-bottom {
+      height: 112px;
+      background: var(--exp-bg);
+      border-radius: 10px;
+      padding: 10px 15px 11px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .exp-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .exp-head .sec-num {
+      background: #facc15;
+      color: #0f172a;
+    }
+    .exp-head .sec-title {
+      color: #ffffff;
+    }
+    .exp-head .sec-note {
+      color: #93c5fd;
+    }
+    .exp-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+    .exp-item {
+      background: var(--exp-card-bg);
+      border: 1px solid var(--exp-card-border);
+      border-radius: 7px;
+      padding: 7px 10px;
+    }
+    .exp-item-title {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--exp-title);
+      margin-bottom: 3px;
+    }
+    .exp-item-desc {
+      font-size: 11px;
+      color: var(--exp-text);
+      line-height: 1.38;
+    }
+
+    @media print {
+      body {
+        background: none;
+        padding: 0;
+      }
+      .toolbar {
+        display: none;
+      }
+      .slide {
+        box-shadow: none;
+        border-radius: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <div>📐 <strong>16:9 单页 PPT 布局预览 · V2（管理战略版）</strong>（1280 × 720）· 可切换配色风格，确认后生成 V2 版 PPTX</div>
+    <div class="toolbar-actions">
+      <button class="btn active" id="btnLight" onclick="setTheme('light')">亮色汇报版（会议室推荐）</button>
+      <button class="btn" id="btnDark" onclick="setTheme('dark')">深色科技版（同年度报告）</button>
+    </div>
+  </div>
+
+  <div class="slide">
+    <!-- HEADER -->
+    <div class="header">
+      <div class="header-left">
+        <div class="header-title-row">
+          <span class="header-tag">全公司项目经验分享</span>
+          <h1>甲丁智能体（Human-Agent）：一线生产管理智能化落地实战</h1>
+        </div>
+        <div class="header-sub">集团重底座下的子公司敏捷突围 · 紧盯劳动密集型车间人效 · 用极简工具与 AI 赋能一线管理升级</div>
+      </div>
+      <div class="header-right">
+        <div class="meta-badge">
+          落地周期：<strong>3 个月（2026.09–12）</strong><br />
+          当前状态：已上线试运行 · 持续推广
+        </div>
+      </div>
+    </div>
+
+    <!-- MAIN CONTENT -->
+    <div class="content">
+      <!-- ROW 1: GOAL + OUTCOMES -->
+      <div class="row-top">
+        <!-- 01 GOAL -->
+        <div class="panel">
+          <div class="sec-head">
+            <span class="sec-num">01</span>
+            <span class="sec-title">项目目标</span>
+            <span class="sec-note">人效优先 + 管理升级</span>
+          </div>
+          <div class="goal-desc">
+            立足<strong>劳动密集型医疗器械制造</strong>现状，在不推翻集团系统的前提下，以<strong>赋能班组长、释放一线人效</strong>为突破口，将填报、排工、考核、加班线上化与智能化，构建<strong>「班组长 → 经理 → 厂长」</strong>三层穿透指挥体系。
+          </div>
+          <div class="goal-pills">
+            <span class="pill">🎯 释放一线人效</span>
+            <span class="pill">🧭 工具赋能基层管理</span>
+            <span class="pill">🏗️ 低成本自主架构</span>
+          </div>
+        </div>
+
+        <!-- 02 OUTCOMES -->
+        <div class="panel">
+          <div class="sec-head">
+            <span class="sec-num">02</span>
+            <span class="sec-title">项目成果</span>
+            <span class="sec-note">已上线试运行 · 业务真实见效</span>
+          </div>
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-val">1.5 h/天</div>
+              <div class="kpi-label">班组长日均提效</div>
+              <div class="kpi-sub">覆盖日常填报、员工考核、加班审批等高频事务</div>
+            </div>
+            <div class="kpi-card c2">
+              <div class="kpi-val">2 事业部</div>
+              <div class="kpi-label">覆盖 300+ 一线人员</div>
+              <div class="kpi-sub">已上线试运行，验证跨事业部推广可行性</div>
+            </div>
+            <div class="kpi-card c3">
+              <div class="kpi-val">SAP + 盖雅</div>
+              <div class="kpi-label">核心系统数据贯通</div>
+              <div class="kpi-sub">同步打通 APHR 与钉钉消息，消除手工二次搬运</div>
+            </div>
+            <div class="kpi-card c4">
+              <div class="kpi-val">省数十万元</div>
+              <div class="kpi-label">开源底座 + 核心自研</div>
+              <div class="kpi-sub">替代商业看板与定制外包，数据 100% 留存内网</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ROW 2: 5 CHALLENGES & BREAKTHROUGHS -->
+      <div class="row-mid">
+        <div class="sec-head">
+          <span class="sec-num">03</span>
+          <span class="sec-title">实战打法：五大结构性难题与破局路径</span>
+          <span class="sec-note">直面体制、业务、管理与预算约束 · 走出子公司特色数字化之路</span>
+        </div>
+        <div class="battle-grid">
+          <!-- Card 1 -->
+          <div class="battle-card">
+            <div class="battle-head">
+              <span class="battle-idx">难题 01</span>
+              <span class="battle-topic">集团重底座约束</span>
+            </div>
+            <div class="pain-box">
+              <b>结构卡点</b>
+              沿用微创集团 SAP/盖雅等核心系统，重合规但改不动、响应慢，难贴合子公司多变现场。
+            </div>
+            <div class="arrow-divider">▼ 破局打法</div>
+            <div class="solve-box">
+              <div class="solve-title">双模 IT：守底线 + 轻外挂</div>
+              不推翻集团主数据与财务底线；前端自研轻量外挂 + 数据适配层解耦，先导入跑通、再通过 API 无缝贯通。
+            </div>
+          </div>
+
+          <!-- Card 2 -->
+          <div class="battle-card">
+            <div class="battle-head">
+              <span class="battle-idx">难题 02</span>
+              <span class="battle-topic">劳动密集高合规</span>
+            </div>
+            <div class="pain-box">
+              <b>结构卡点</b>
+              医疗器械合规严苛，但手工作业多、人力占比高、缺 EAP，既要控红线又要压人工成本。
+            </div>
+            <div class="arrow-divider">▼ 破局打法</div>
+            <div class="solve-box">
+              <div class="solve-title">紧盯“人效”+ 务实分层采集</div>
+              不盲目追“黑灯工厂”，优先解放占成本大头的人效；现场现有 IoT 能集则集，非 IoT 极简录入，零硬件先闭环。
+            </div>
+          </div>
+
+          <!-- Card 3 -->
+          <div class="battle-card">
+            <div class="battle-head">
+              <span class="battle-idx">难题 03</span>
+              <span class="battle-topic">基层管理断层</span>
+            </div>
+            <div class="pain-box">
+              <b>结构卡点</b>
+              一线提拔的管理者实战强，但现代管理体系与数字化认知不足，难提需求、畏惧复杂系统。
+            </div>
+            <div class="arrow-divider">▼ 破局打法</div>
+            <div class="solve-box">
+              <div class="solve-title">工具载道 · 原型共创赋能</div>
+              用 AI 极速出高保真原型“以用代调”；把考核标准与合规红线固化进极简大屏，让一线用傻瓜操作做出专业管理。
+            </div>
+          </div>
+
+          <!-- Card 4 -->
+          <div class="battle-card">
+            <div class="battle-head">
+              <span class="battle-idx">难题 04</span>
+              <span class="battle-topic">预算严控要建构</span>
+            </div>
+            <div class="pain-box">
+              <b>结构卡点</b>
+              行业集采与大环境下投入严格受限、团队精简，买不起重型商业 MES，又急需自主架构。
+            </div>
+            <div class="arrow-divider">▼ 破局打法</div>
+            <div class="solve-box">
+              <div class="solve-title">开源底座 + 中台复用 + AI 杠杆</div>
+              私有化整合 vLLM/Dify/OCR 开源底座，复用公司 APHR/钉钉中台，叠加 AI 编程提效，小团队省下数十万投入。
+            </div>
+          </div>
+
+          <!-- Card 5 -->
+          <div class="battle-card">
+            <div class="battle-head">
+              <span class="battle-idx">难题 05</span>
+              <span class="battle-topic">AI 幻觉与零容错</span>
+            </div>
+            <div class="pain-box">
+              <b>结构卡点</b>
+              通用大模型不懂车间隐性规则、易产生幻觉，在医疗强合规场景下，业务难信任黑盒决策。
+            </div>
+            <div class="arrow-divider">▼ 破局打法</div>
+            <div class="solve-box">
+              <div class="solve-title">强规则兜底 + 轻 AI 副驾</div>
+              双证、考勤、加班红线由代码规则 100% 硬锁死；AI 专注派工解释、知识问答与建议，结合现场反馈持续调优。
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ROW 3: REPLICABLE EXPERIENCE -->
+      <div class="row-bottom">
+        <div class="exp-head">
+          <span class="sec-num">04</span>
+          <span class="sec-title">可复制经验（集团子公司低成本数智化突围方法论）</span>
+          <span class="sec-note">可向各事业部与兄弟子公司直接复制</span>
+        </div>
+        <div class="exp-grid">
+          <div class="exp-item">
+            <div class="exp-item-title">① 双模解耦，借船出海</div>
+            <div class="exp-item-desc">尊重集团核心系统不硬碰硬，用“轻量外挂 + 标准适配层”既守住合规底线，又把敏捷留给一线。</div>
+          </div>
+          <div class="exp-item">
+            <div class="exp-item-title">② 紧盯人效，务实不炫技</div>
+            <div class="exp-item-desc">劳动密集型制造先管好“人”再追全自动，不等 EAP 完美，聚焦高频痛点与减负快速跑出 ROI。</div>
+          </div>
+          <div class="exp-item">
+            <div class="exp-item-title">③ 工具载道，赋能一线</div>
+            <div class="exp-item-desc">不苛求一线先懂管理理论再提需求，用原型共创 + 极简工具把先进管理方法直接落到班组桌面。</div>
+          </div>
+          <div class="exp-item">
+            <div class="exp-item-title">④ 穷有穷打法，沉淀底座</div>
+            <div class="exp-item-desc">预算越紧越要善用开源 AI 与内部中台复用，单车间打穿沉淀自主架构，让小投入撬动大产出。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function setTheme(mode) {
+      document.body.classList.toggle('theme-dark', mode === 'dark');
+      document.getElementById('btnLight').classList.toggle('active', mode === 'light');
+      document.getElementById('btnDark').classList.toggle('active', mode === 'dark');
+    }
+  </script>
+</body>
+</html>

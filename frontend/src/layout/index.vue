@@ -75,7 +75,7 @@
         </div>
 
         <div
-          v-if="loginRole === 'DATA_ADMIN' || loginRole === 'PLANT_DIRECTOR' || loginRole === 'SYS_ADMIN'"
+          v-if="['DATA_ADMIN', 'PLANT_DIRECTOR', 'SYS_ADMIN', 'WORKSHOP_MANAGER', 'TEAM_LEADER'].includes(loginRole)"
           class="nav-pill"
           :class="{ active: activeMenu === '/data' }"
           @click="go('/data')"
@@ -83,6 +83,18 @@
           <el-icon><Coin /></el-icon>
           <span>主数据维护</span>
         </div>
+
+        <a
+          class="nav-pill"
+          href="http://plm.microport.com.cn/Windchill/"
+          target="_blank"
+          rel="noopener noreferrer"
+          style="text-decoration: none;"
+          title="跳转至公司 PLM 系统查阅工艺与 SOP 文件"
+        >
+          <el-icon><Link /></el-icon>
+          <span>PLM</span>
+        </a>
 
         <div
           v-if="loginRole === 'SYS_ADMIN' || loginRole === 'PLANT_DIRECTOR'"
@@ -182,6 +194,7 @@ import {
   Star,
   Tools,
   Coin,
+  Link,
   Setting
 } from '@element-plus/icons-vue'
 import dayjs from 'dayjs'
@@ -210,7 +223,7 @@ const viewSubtitle = computed(() => {
   if (loginRole.value === 'SYS_ADMIN') return '系统集成与权限管理中心'
   if (loginRole.value === 'EXECUTIVE_VIEWER') return '高层指标观察驾驶舱'
   if (loginRole.value === 'EMPLOYEE') return '员工自助工作台'
-  if (userStore.viewRole === 'PLANT_DIRECTOR') return '厂长/事业部全局指挥舱'
+  if (userStore.viewRole === 'PLANT_DIRECTOR') return '总监/事业部全局指挥舱'
   if (userStore.viewRole === 'WORKSHOP_MANAGER') return '车间经理统筹驾驶舱'
   return '班组长现场作战台'
 })
@@ -222,7 +235,7 @@ const userRoleName = computed(() => {
   const map: Record<string, string> = {
     TEAM_LEADER: '班组长 / 生产主管',
     WORKSHOP_MANAGER: '车间经理',
-    PLANT_DIRECTOR: '厂长 / 事业部总经理',
+    PLANT_DIRECTOR: '总监 / 事业部负责人',
     EXECUTIVE_VIEWER: '高层管理者 (指标观察员)',
     DATA_ADMIN: '数据管理员',
     SYS_ADMIN: '系统管理员',

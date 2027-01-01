@@ -44,13 +44,35 @@
           </div>
         </div>
         <div class="line-selector-bar">
+          <span v-if="canBackToManager || canBackToDirector" class="ctx-item" style="display: inline-flex; gap: 6px;">
+            <el-button
+              v-if="canBackToManager"
+              size="small"
+              type="primary"
+              plain
+              style="height: 23px; padding: 0 7px; font-size: 11px;"
+              @click="backToManager"
+            >
+              ← 返回车间经理
+            </el-button>
+            <el-button
+              v-if="canBackToDirector"
+              size="small"
+              type="warning"
+              plain
+              style="height: 23px; padding: 0 7px; font-size: 11px;"
+              @click="backToDirector"
+            >
+              ← 返回总监
+            </el-button>
+          </span>
           <span class="ctx-item">
             班组:
             <el-select
               v-if="canSwitchTeam"
               v-model="selectedTeam"
               size="small"
-              style="width: 155px; margin-left: 4px;"
+              style="width: 175px; margin-left: 4px;"
               @change="onTeamChange"
             >
               <el-option
@@ -92,10 +114,10 @@
             <div class="ring-link" style="color: #00f0ff;">派工 &gt;</div>
           </div>
         </div>
-        <div class="ring-card" @click="goPage('/report/overtime')">
-          <div class="ring-circle ring-red">{{ data.rings?.overtime_warn_count ?? 0 }}</div>
+        <div class="ring-card" @click="openAttDetail('focus')">
+          <div class="ring-circle ring-red">{{ data.pedestals?.focus_count ?? 0 }}</div>
           <div class="ring-meta">
-            <div class="ring-title">加班合规预警</div>
+            <div class="ring-title">资质异常关注</div>
             <div class="ring-link">查看 &gt;</div>
           </div>
         </div>
@@ -269,23 +291,36 @@
           </div>
         </div>
 
-        <!-- 底部：AI 生产建议与主动决策 -->
-        <div class="ai-advice-box">
+        <!-- 底部：班组报表中心（日 / 周 / 月 · 仅限本车间权限范围） -->
+        <div class="ai-advice-box exec-report-hub">
           <div class="ai-advice-head">
-            <span>💡 {{ data.ai_guides?.advice?.title || 'AI 生产建议与主动决策' }}</span>
+            <span style="color: #00f0ff;">📊 班组生产报表中心（日 / 周 / 月 · 本车间权限范围）</span>
             <div class="advice-actions">
-              <el-button size="small" type="primary" @click="goPage('/dispatch')">⚡ 智能派工台({{ data.rings?.pending_dispatch_count ?? 0 }})</el-button>
-              <el-button size="small" type="success" @click="userStore.openManualMaint('equipment')">🛠️ 设备人工点检</el-button>
-              <el-button size="small" type="warning" @click="pushAdviceToDingTalk">📲 钉钉推送建议</el-button>
+              <el-button size="small" type="warning" plain @click="wipModalVisible = true">📦 WIP报表</el-button>
+              <el-button size="small" type="info" plain @click="invModalVisible = true">🏭 物料库存</el-button>
+              <el-button size="small" type="primary" plain @click="openPlmLink">🔗 PLM</el-button>
+              <el-button size="small" type="primary" @click="goPage('/dispatch')">⚡ 派工台({{ data.rings?.pending_dispatch_count ?? 0 }})</el-button>
             </div>
           </div>
-          <div class="ai-advice-lines">
-            <p v-for="(item, idx) in data.ai_guides?.advice?.items || []" :key="idx">{{ item }}</p>
+          <div class="report-three-cols">
+            <div v-for="col in REPORT_PERIOD_COLUMNS" :key="col.period" class="report-col">
+              <div class="report-col-head" :class="`col-head-${col.period}`">
+                <span>{{ col.icon }} {{ col.title }}</span>
+                <span class="col-tag">{{ col.badge }}</span>
+              </div>
+              <div class="report-links">
+                <div
+                  v-for="item in REPORT_CATALOG"
+                  :key="`${col.period}-${item.code}`"
+                  class="report-link-item"
+                  @click="openExecReport(item.code, col.period)"
+                >
+                  <span class="rl-name">{{ item.icon }} {{ item.prefix }}{{ col.suffix }}</span>
+                  <span class="rl-arrow">查看 &gt;</span>
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
-
-        <div class="ai-disclaimer">
-          ⓘ AI生产指南由甲丁智能体结合 APHR / SAP / 盖雅考勤及人工维护台账实时生成
         </div>
       </div>
 
@@ -385,6 +420,23 @@
       :metrics="data.pedestal_details"
       :scope-title="data.context?.workshop_code || data.context?.team_name || '本车间'"
     />
+
+    <ExecutiveReportModal
+      v-model="execReportVisible"
+      :initial-type="execReportType"
+      :initial-period="execReportPeriod"
+      :default-workshop="data.context?.workshop_code || userStore.activeWorkshopCode || ''"
+    />
+
+    <WipReportModal
+      v-model:visible="wipModalVisible"
+      :default-workshop="data.context?.workshop_code || userStore.activeWorkshopCode || ''"
+    />
+
+    <MaterialInventoryModal
+      v-model:visible="invModalVisible"
+      :default-workshop="data.context?.workshop_code || userStore.activeWorkshopCode || ''"
+    />
   </div>
 </template>
 
@@ -398,12 +450,44 @@ import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/store/user'
 import AlertMarqueeBar from './AlertMarqueeBar.vue'
 import AttendanceDetailModal from './AttendanceDetailModal.vue'
+import ExecutiveReportModal from './ExecutiveReportModal.vue'
+import WipReportModal from './WipReportModal.vue'
+import MaterialInventoryModal from './MaterialInventoryModal.vue'
+
+const wipModalVisible = ref(false)
+const invModalVisible = ref(false)
+const openPlmLink = () => {
+  window.open('http://plm.microport.com.cn/Windchill/', '_blank', 'noopener,noreferrer')
+}
 
 const attModalVisible = ref(false)
 const attModalTab = ref<'attended' | 'all' | 'leave' | 'focus'>('attended')
 const openAttDetail = (tab: 'attended' | 'all' | 'leave' | 'focus') => {
   attModalTab.value = tab
   attModalVisible.value = true
+}
+
+type ExecReportType = 'production' | 'efficiency' | 'attendance' | 'anomaly' | 'compliance'
+type ExecReportPeriod = 'day' | 'week' | 'month'
+const REPORT_CATALOG: Array<{ code: ExecReportType; prefix: string; icon: string }> = [
+  { code: 'production', prefix: '生产', icon: '📦' },
+  { code: 'efficiency', prefix: '效率', icon: '⚡' },
+  { code: 'attendance', prefix: '出勤', icon: '👥' },
+  { code: 'anomaly', prefix: '异常', icon: '🚨' },
+  { code: 'compliance', prefix: '资质', icon: '🛡️' },
+]
+const REPORT_PERIOD_COLUMNS: Array<{ period: ExecReportPeriod; title: string; suffix: string; badge: string; icon: string }> = [
+  { period: 'day', title: '日报', suffix: '日报', badge: 'DAY', icon: '☀️' },
+  { period: 'week', title: '周报', suffix: '周报', badge: 'WEEK', icon: '📅' },
+  { period: 'month', title: '月报', suffix: '月报', badge: 'MONTH', icon: '📈' },
+]
+const execReportVisible = ref(false)
+const execReportType = ref<ExecReportType>('production')
+const execReportPeriod = ref<ExecReportPeriod>('day')
+const openExecReport = (type: ExecReportType, period: ExecReportPeriod) => {
+  execReportType.value = type
+  execReportPeriod.value = period
+  execReportVisible.value = true
 }
 import HolographicBrainCore from './HolographicBrainCore.vue'
 
@@ -416,6 +500,22 @@ const selectedTeam = ref(userStore.activeTeamCode || '')
 const anomalyTab = ref('person')
 const anomalyScope = ref('all')
 const defectPeriod = ref('1m')
+
+const canBackToManager = computed(() =>
+  ['WORKSHOP_MANAGER', 'PLANT_DIRECTOR', 'SYS_ADMIN', 'EXECUTIVE_VIEWER', 'DATA_ADMIN'].includes(userStore.userInfo?.role || '')
+)
+const canBackToDirector = computed(() =>
+  ['PLANT_DIRECTOR', 'SYS_ADMIN', 'EXECUTIVE_VIEWER', 'DATA_ADMIN'].includes(userStore.userInfo?.role || '')
+)
+const backToManager = () => {
+  userStore.setViewScope({
+    role: 'WORKSHOP_MANAGER',
+    workshopCode: data.value?.context?.workshop_code || userStore.activeWorkshopCode || '',
+  })
+}
+const backToDirector = () => {
+  userStore.setViewScope({ role: 'PLANT_DIRECTOR' })
+}
 
 const canSwitchTeam = computed(() => {
   const teams = data.value?.context?.available_teams || data.value?.context?.managed_teams || []
@@ -1092,4 +1192,16 @@ onUnmounted(() => {
     gap: 8px;
   }
 }
+.exec-report-hub { display: flex; flex-direction: column; min-height: 0; }
+.report-three-cols { margin-top: 6px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; flex: 1; min-height: 0; overflow-y: auto; }
+.report-col { background: rgba(6, 22, 54, 0.85); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
+.report-col-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; padding-bottom: 4px; border-bottom: 1px dashed rgba(148, 163, 184, 0.3); }
+.col-head-day { color: #38bdf8; }
+.col-head-week { color: #4ade80; }
+.col-head-month { color: #fde047; }
+.col-tag { font-size: 10px; padding: 1px 5px; border-radius: 3px; background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+.report-links { display: flex; flex-direction: column; gap: 4px; }
+.report-link-item { display: flex; justify-content: space-between; align-items: center; padding: 4px 7px; border-radius: 4px; background: rgba(14, 42, 92, 0.65); border: 1px solid transparent; color: #e2e8f0; font-size: 11.5px; cursor: pointer; transition: all 0.18s; }
+.report-link-item:hover { border-color: #00f0ff; background: rgba(30, 64, 135, 0.92); color: #ffffff; transform: translateX(2px); }
+.rl-arrow { font-size: 10.5px; color: #7dd3fc; }
 </style>

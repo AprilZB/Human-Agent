@@ -65,7 +65,7 @@ const routes: Array<RouteRecordRaw> = [
         path: 'data',
         name: 'DataMaintenance',
         component: () => import('@/views/data/index.vue'),
-        meta: { title: '数据维护', roles: ['DATA_ADMIN', 'PLANT_DIRECTOR', 'SYS_ADMIN'] }
+        meta: { title: '数据维护', roles: ['DATA_ADMIN', 'PLANT_DIRECTOR', 'SYS_ADMIN', 'WORKSHOP_MANAGER', 'TEAM_LEADER'] }
       },
       {
         path: 'settings',

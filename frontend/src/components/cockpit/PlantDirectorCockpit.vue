@@ -41,7 +41,24 @@
           </div>
         </div>
         <div class="line-selector-bar" style="border-color: rgba(250, 204, 21, 0.55);">
-          <span>事业部: <strong style="color:#fde047;">医疗器械制造事业部</strong></span>
+          <span style="display: inline-flex; align-items: center; gap: 4px;">
+            事业部:
+            <el-select
+              v-model="selectedBu"
+              placeholder="全部事业部"
+              clearable
+              size="small"
+              style="width: 195px;"
+              @change="fetchData"
+            >
+              <el-option
+                v-for="bu in data.business_unit_options || []"
+                :key="bu"
+                :label="bu"
+                :value="bu"
+              />
+            </el-select>
+          </span>
           <div class="drill-selects">
             <span>穿透:</span>
             <el-select v-model="drillWs" filterable placeholder="选择车间(经理)" size="small" style="width: 155px;" @change="drillToManager">
@@ -76,9 +93,9 @@
           </div>
         </div>
         <div class="ring-card">
-          <div class="ring-circle ring-pct ring-purple">{{ data.rings?.overtime_compliance_rate != null ? `${data.rings.overtime_compliance_rate}%` : '-' }}</div>
+          <div class="ring-circle ring-pct ring-purple">{{ data.hr_compliance?.work_cert_rate != null ? `${data.hr_compliance.work_cert_rate}%` : '-' }}</div>
           <div class="ring-meta">
-            <div class="ring-title">工时合规</div>
+            <div class="ring-title">上岗证率</div>
           </div>
         </div>
       </div>
@@ -126,7 +143,7 @@
 
         <div class="cyber-panel cyber-panel-gold panel-flex" style="flex: 1;">
           <div class="cyber-panel-header">
-            <span class="cyber-panel-title">全厂人效、加班合规与月度考评</span>
+            <span class="cyber-panel-title">全厂人效、资质与月度考评</span>
           </div>
           <div class="panel-body hr-body">
             <div>
@@ -152,16 +169,13 @@
             </div>
 
             <div>
-              <div class="sub-sec-title">2. 盖雅考勤与月度加班合规监控 (红线 36H/月)</div>
+              <div class="sub-sec-title">2. 盖雅考勤同步与工时概览</div>
               <div class="ot-bar-track">
-                <div class="ot-seg-safe" :style="{ flex: Math.max(1, data.hr_compliance?.overtime_dist?.safe || 1) }"></div>
-                <div class="ot-seg-warn" :style="{ flex: data.hr_compliance?.overtime_dist?.warn || 0 }"></div>
-                <div class="ot-seg-crit" :style="{ flex: data.hr_compliance?.overtime_dist?.critical || 0 }"></div>
+                <div class="ot-seg-safe" style="flex: 1;"></div>
               </div>
               <div class="ot-legend">
-                <span style="color:#4ade80;">● 安全: {{ data.hr_compliance?.overtime_dist?.safe ?? 0 }}人</span>
-                <span style="color:#fbbf24;">● 预警: {{ data.hr_compliance?.overtime_dist?.warn ?? 0 }}人</span>
-                <span style="color:#f87171;">● 临界: {{ data.hr_compliance?.overtime_dist?.critical ?? 0 }}人</span>
+                <span style="color:#4ade80;">● 已同步考勤人数: {{ data.hr_compliance?.overtime_dist?.safe ?? 0 }}人</span>
+                <span style="color:#94a3b8;">（当前无月36H加班红线限制）</span>
               </div>
             </div>
 
@@ -206,8 +220,10 @@
 
         <div class="ai-advice-box exec-report-hub" style="border-color: rgba(250, 204, 21, 0.7);">
           <div class="ai-advice-head">
-            <span style="color: #fde047;">📊 厂长经营报表中心（日 / 周 / 月 · 支持按事业部与车间筛选）</span>
+            <span style="color: #fde047;">📊 总监经营报表中心（日 / 周 / 月 · 支持按事业部与车间筛选）</span>
             <div class="advice-actions">
+              <el-button size="small" type="warning" plain @click="wipModalVisible = true">📦 WIP报表</el-button>
+              <el-button size="small" type="info" plain @click="invModalVisible = true">🏭 物料库存</el-button>
               <el-button size="small" type="primary" :disabled="!(data.workshops && data.workshops.length)" @click="drillToManager(data.workshops[0].workshop_code)">🏭 下钻：车间经理</el-button>
               <el-button size="small" type="success" :disabled="!(data.workshops && data.workshops.length)" @click="drillToTeam(data.workshops[0].workshop_code)">👷 下钻：班组长</el-button>
             </div>
@@ -266,13 +282,22 @@
       v-model="attModalVisible"
       :initial-tab="attModalTab"
       :metrics="data.pedestal_details"
-      scope-title="全厂生产车间"
+      :scope-title="selectedBu || '全部事业部（正式生产车间）'"
     />
 
     <ExecutiveReportModal
       v-model="execReportVisible"
       :initial-type="execReportType"
       :initial-period="execReportPeriod"
+    />
+
+    <WipReportModal
+      v-model:visible="wipModalVisible"
+      :default-business-unit="selectedBu || ''"
+    />
+
+    <MaterialInventoryModal
+      v-model:visible="invModalVisible"
     />
   </div>
 </template>
@@ -287,6 +312,11 @@ import { useUserStore } from '@/store/user'
 import AlertMarqueeBar from './AlertMarqueeBar.vue'
 import AttendanceDetailModal from './AttendanceDetailModal.vue'
 import ExecutiveReportModal from './ExecutiveReportModal.vue'
+import WipReportModal from './WipReportModal.vue'
+import MaterialInventoryModal from './MaterialInventoryModal.vue'
+
+const wipModalVisible = ref(false)
+const invModalVisible = ref(false)
 
 const attModalVisible = ref(false)
 const attModalTab = ref<'attended' | 'all' | 'leave' | 'focus'>('attended')
@@ -304,7 +334,7 @@ const REPORT_CATALOG: Array<{ code: ExecReportType; prefix: string; icon: string
   { code: 'efficiency', prefix: '效率', icon: '⚡' },
   { code: 'attendance', prefix: '出勤', icon: '👥' },
   { code: 'anomaly', prefix: '异常', icon: '🚨' },
-  { code: 'compliance', prefix: '合规', icon: '🛡️' },
+  { code: 'compliance', prefix: '资质', icon: '🛡️' },
 ]
 
 const REPORT_PERIOD_COLUMNS: Array<{ period: ExecReportPeriod; title: string; suffix: string; badge: string; icon: string }> = [
@@ -326,6 +356,7 @@ import HolographicBrainCore from './HolographicBrainCore.vue'
 const userStore = useUserStore()
 const loading = ref(false)
 const data = ref<any>({})
+const selectedBu = ref('')
 const drillWs = ref('')
 
 const wsChartRef = ref<HTMLElement | null>(null)
@@ -335,13 +366,16 @@ const fetchData = async () => {
   loading.value = true
   try {
     const res = await axios.get('/api/v1/cockpit/plant-director', {
-      params: { date: dayjs().format('YYYY-MM-DD') }
+      params: {
+        date: dayjs().format('YYYY-MM-DD'),
+        business_unit: selectedBu.value || undefined,
+      }
     })
     data.value = res.data || {}
     await nextTick()
     renderWsChart()
   } catch (e) {
-    ElMessage.error('获取厂长全局驾驶舱数据失败')
+    ElMessage.error('获取总监全局驾驶舱数据失败')
   } finally {
     loading.value = false
   }

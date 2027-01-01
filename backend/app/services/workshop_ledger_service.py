@@ -107,6 +107,7 @@ def ensure_workshop_matrix_tables_and_columns():
                 ("prod_dept_name", "VARCHAR(150) NULL COMMENT '生产台账所属部门/事业部'"),
                 ("prod_position", "VARCHAR(100) NULL COMMENT '本系统职位（独立于APHR职位职级）'"),
                 ("cost_center", "VARCHAR(50) NULL COMMENT '成本中心编码'"),
+                ("work_center_code", "VARCHAR(100) NULL COMMENT '所属工作中心编码（为空表示不报工）'"),
                 ("has_leader_auth", "TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否开通班组长权限'"),
                 ("workshop_source", "VARCHAR(20) NOT NULL DEFAULT 'APHR' COMMENT '所属车间来源(LEDGER/MANUAL/APHR)'"),
             ]
@@ -138,6 +139,7 @@ def ensure_workshop_matrix_tables_and_columns():
                 ("manager_name", "VARCHAR(100) NULL COMMENT 'L2直属经理姓名'"),
                 ("dept_head_id", "VARCHAR(50) NULL COMMENT 'L3部门负责人工号（为空跳过）'"),
                 ("dept_head_name", "VARCHAR(100) NULL COMMENT 'L3部门负责人姓名'"),
+                ("efficiency_coefficient", "DECIMAL(10,4) NULL COMMENT '车间效率系数'"),
                 ("is_active", "TINYINT(1) NOT NULL DEFAULT 1 COMMENT '是否启用'"),
                 ("updated_at", "TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间'"),
             ]
@@ -146,6 +148,25 @@ def ensure_workshop_matrix_tables_and_columns():
                     if col_name not in ws_cols:
                         conn.execute(text(f"ALTER TABLE base_workshop ADD COLUMN {col_name} {col_ddl}"))
                         logger.info(f"已为 base_workshop 自动补充字段: {col_name}")
+
+        # 2.5 扩展 base_material 所属车间与物料级效率系数
+        if "base_material" in tables:
+            mat_cols = {c["name"] for c in insp.get_columns("base_material")}
+            mat_alters = [
+                ("workshop_code", "VARCHAR(50) NULL COMMENT '归属正式车间编码（物料不跨车间）'"),
+                ("efficiency_coefficient", "DECIMAL(10,4) NULL COMMENT '物料级效率系数'"),
+            ]
+            with engine.begin() as conn:
+                for col_name, col_ddl in mat_alters:
+                    if col_name not in mat_cols:
+                        conn.execute(text(f"ALTER TABLE base_material ADD COLUMN {col_name} {col_ddl}"))
+                        logger.info(f"已为 base_material 自动补充字段: {col_name}")
+                mat_idx = {ix["name"] for ix in insp.get_indexes("base_material")}
+                if "idx_base_mat_ws" not in mat_idx:
+                    try:
+                        conn.execute(text("CREATE INDEX idx_base_mat_ws ON base_material (workshop_code)"))
+                    except Exception:
+                        pass
 
         # 3. 创建新表
         BaseProdPosition.__table__.create(bind=engine, checkfirst=True)

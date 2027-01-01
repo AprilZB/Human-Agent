@@ -287,7 +287,7 @@ def get_workshop_employees():
             att = att_map.get(e.employee_id)
             att_st = (att.attendance_status or att.attendance_type or '') if att else ''
             if only_scheduled and shift_date:
-                if not att or (att_st in ('请假', '旷工', '缺勤', '休息')):
+                if not att or any(k in att_st for k in ('请假', '病假', '事假', '年假', '调休', '婚假', '产假', '陪产假', '丧假', '旷工', '缺勤', '休息')):
                     continue
             sk_rows = sk_map.get(e.employee_id, [])
             has_key = any(s.position_nature == '关键' for s in sk_rows)

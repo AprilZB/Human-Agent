@@ -65,16 +65,16 @@ BUILTIN_ALERT_RULES = [
     },
     {
         "rule_code": "OVERTIME_THRESHOLD",
-        "rule_name": "员工月度加班超临界值",
+        "rule_name": "员工月度加班超临界值（已停用）",
         "category": "考勤合规",
-        "description": "监控员工当月累计加班工时，达到预警线（默认30H）橙灯提示防疲劳，达到/超过合规上限（默认36H）红灯告警",
-        "is_enabled": True,
+        "description": "公司当前无月度 36 小时加班红线限制，该规则已默认停用。",
+        "is_enabled": False,
         "default_severity": "WARNING",
-        "threshold_warn": 30,
-        "threshold_critical": 36,
+        "threshold_warn": 0,
+        "threshold_critical": 0,
         "threshold_unit": "小时",
         "scope_role": "ALL",
-        "show_in_marquee": True,
+        "show_in_marquee": False,
         "notify_dingtalk": False,
         "cooldown_minutes": 720,
         "sort_order": 3,
@@ -371,59 +371,8 @@ def _eval_cert_expiring_soon(db, rule: SysAlertRule):
 
 @register_evaluator("OVERTIME_THRESHOLD")
 def _eval_overtime_threshold(db, rule: SysAlertRule):
-    """规则3：员工月度累计加班时长超过临界值"""
-    warn_h = float(rule.threshold_warn or 30.0)
-    crit_h = float(rule.threshold_critical or 36.0)
-
-    # 检测当前月份；若当前月份尚未导入盖雅考勤，则自动检查最近有数据的月份
-    latest_date = db.query(func.max(BizEmployeeAttendance.attendance_date)).scalar()
-    if not latest_date:
-        return []
-    month_prefix = latest_date.strftime("%Y-%m")
-    month_start = latest_date.replace(day=1)
-
-    rows = (
-        db.query(
-            BizEmployeeAttendance.employee_id,
-            func.sum(BizEmployeeAttendance.calculated_overtime).label("total_ot"),
-        )
-        .filter(
-            BizEmployeeAttendance.attendance_date >= month_start,
-            BizEmployeeAttendance.attendance_date <= latest_date,
-        )
-        .group_by(BizEmployeeAttendance.employee_id)
-        .having(func.sum(BizEmployeeAttendance.calculated_overtime) >= warn_h)
-        .all()
-    )
-    if not rows:
-        return []
-
-    eids = [r[0] for r in rows]
-    emp_map = {e.employee_id: e for e in db.query(BaseEmployee).filter(BaseEmployee.employee_id.in_(eids)).all()}
-    findings = []
-    for eid, total_ot in rows:
-        ot_val = round(float(total_ot or 0), 1)
-        emp = emp_map.get(eid)
-        ename = emp.name if emp else eid
-        ws = (emp.workshop_code or emp.department_name or "生产车间").split(",")[0].strip() if emp else "生产车间"
-        is_crit = ot_val >= crit_h
-        findings.append({
-            "dedup_key": f"OVERTIME:{eid}:{month_prefix}",
-            "severity": "CRITICAL" if is_crit else "WARNING",
-            "workshop_code": ws[:100],
-            "target_type": "EMPLOYEE",
-            "target_id": eid,
-            "target_name": ename,
-            "metric_value": f"{ot_val}H",
-            "threshold_value": f"≥{crit_h}H红灯 / ≥{warn_h}H预警",
-            "title": f"{ename}({eid}) {month_prefix} 累计加班 {ot_val}H（{'已超法定红线' if is_crit else '逼近加班临界值'}）",
-            "detail": (
-                f"员工 {ename}（工号 {eid}，车间：{ws}）在 {month_prefix} 累计核算加班已达 {ot_val} 小时"
-                f"（预警线 {warn_h}H，红线 {crit_h}H）。建议智能派工暂停为其安排加班，优先安排轮休防疲劳。"
-            ),
-            "extra_data": {"month": month_prefix, "overtime_hours": ot_val, "warn_h": warn_h, "crit_h": crit_h},
-        })
-    return findings
+    """规则3：员工月度累计加班时长超过临界值（公司无月36H加班红线，已取消）"""
+    return []
 
 
 @register_evaluator("CONSECUTIVE_WORK_DAYS")

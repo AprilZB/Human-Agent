@@ -41,24 +41,36 @@
           </div>
         </div>
         <div class="line-selector-bar">
-          <span>
-            车间:
-            <el-select v-model="selectedWorkshop" filterable size="small" style="width: 150px; margin-left: 4px;" @change="onWorkshopChange">
-              <el-option
-                v-for="w in data.workshop_options || []"
-                :key="w.workshop_code"
-                :label="`${w.workshop_name} (${w.headcount}人)`"
-                :value="w.workshop_code"
-              />
-            </el-select>
+          <span style="display: inline-flex; align-items: center; gap: 8px;">
+            <el-button
+              v-if="canBackToDirector"
+              size="small"
+              type="warning"
+              plain
+              style="height: 24px; padding: 0 8px; font-size: 11.5px;"
+              @click="backToDirector"
+            >
+              ← 返回总监视图
+            </el-button>
+            <span>
+              车间:
+              <el-select v-model="selectedWorkshop" filterable size="small" style="width: 150px; margin-left: 4px;" @change="onWorkshopChange">
+                <el-option
+                  v-for="w in data.workshop_options || []"
+                  :key="w.workshop_code"
+                  :label="`${w.workshop_name} (${w.headcount}人)`"
+                  :value="w.workshop_code"
+                />
+              </el-select>
+            </span>
           </span>
           <span>
             下钻班组:
-            <el-select v-model="drillTeam" placeholder="切换班组长视图" size="small" style="width: 150px; margin-left: 4px;" @change="drillToTeam">
+            <el-select v-model="drillTeam" placeholder="切换班组长视图" size="small" style="width: 155px; margin-left: 4px;" @change="drillToTeam">
               <el-option
                 v-for="t in data.teams || []"
                 :key="t.team_code"
-                :label="`${t.team_name} (${t.leader_name})`"
+                :label="t.team_name"
                 :value="t.team_code"
               />
             </el-select>
@@ -88,11 +100,11 @@
             <div class="ring-link" style="color: #fbbf24;">督办 &gt;</div>
           </div>
         </div>
-        <div class="ring-card" @click="goPage('/report/overtime')">
-          <div class="ring-circle ring-red">{{ data.rings?.overtime_warn_people ?? 0 }}</div>
+        <div class="ring-card" @click="openAttDetail('focus')">
+          <div class="ring-circle ring-red">{{ data.pedestals?.focus_count ?? 0 }}</div>
           <div class="ring-meta">
-            <div class="ring-title">加班临界</div>
-            <div class="ring-link">均衡 &gt;</div>
+            <div class="ring-title">资质异常关注</div>
+            <div class="ring-link">查看 &gt;</div>
           </div>
         </div>
       </div>
@@ -195,16 +207,34 @@
           </div>
         </div>
 
-        <div class="ai-advice-box">
+        <div class="ai-advice-box exec-report-hub">
           <div class="ai-advice-head">
-            <span>🎯 车间经理 AI 统筹决策建议</span>
+            <span style="color: #00f0ff;">📊 车间经营报表中心（日 / 周 / 月 · 管辖车间权限范围）</span>
             <div class="advice-actions">
+              <el-button size="small" type="warning" plain @click="wipModalVisible = true">📦 WIP报表</el-button>
+              <el-button size="small" type="info" plain @click="invModalVisible = true">🏭 物料库存</el-button>
               <el-button size="small" type="primary" :disabled="!(data.teams && data.teams.length)" @click="drillToTeam(data.teams[0].team_code)">🔍 下钻班组长</el-button>
               <el-button size="small" type="success" @click="userStore.openManualMaint('equipment')">🛠️ 录入设备台账</el-button>
             </div>
           </div>
-          <div class="ai-advice-lines">
-            <p>{{ data.ai_guides?.advice }}</p>
+          <div class="report-three-cols">
+            <div v-for="col in REPORT_PERIOD_COLUMNS" :key="col.period" class="report-col">
+              <div class="report-col-head" :class="`col-head-${col.period}`">
+                <span>{{ col.icon }} {{ col.title }}</span>
+                <span class="col-tag">{{ col.badge }}</span>
+              </div>
+              <div class="report-links">
+                <div
+                  v-for="item in REPORT_CATALOG"
+                  :key="`${col.period}-${item.code}`"
+                  class="report-link-item"
+                  @click="openExecReport(item.code, col.period)"
+                >
+                  <span class="rl-name">{{ item.icon }} {{ item.prefix }}{{ col.suffix }}</span>
+                  <span class="rl-arrow">查看 &gt;</span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -281,11 +311,28 @@
       :metrics="data.pedestal_details"
       :scope-title="data.workshop_code || '本车间'"
     />
+
+    <ExecutiveReportModal
+      v-model="execReportVisible"
+      :initial-type="execReportType"
+      :initial-period="execReportPeriod"
+      :default-workshop="selectedWorkshop || data.workshop_code || ''"
+    />
+
+    <WipReportModal
+      v-model:visible="wipModalVisible"
+      :default-workshop="selectedWorkshop || data.workshop_code || ''"
+    />
+
+    <MaterialInventoryModal
+      v-model:visible="invModalVisible"
+      :default-workshop="selectedWorkshop || data.workshop_code || ''"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import axios from 'axios'
 import dayjs from 'dayjs'
@@ -294,12 +341,41 @@ import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/store/user'
 import AlertMarqueeBar from './AlertMarqueeBar.vue'
 import AttendanceDetailModal from './AttendanceDetailModal.vue'
+import ExecutiveReportModal from './ExecutiveReportModal.vue'
+import WipReportModal from './WipReportModal.vue'
+import MaterialInventoryModal from './MaterialInventoryModal.vue'
+
+const wipModalVisible = ref(false)
+const invModalVisible = ref(false)
 
 const attModalVisible = ref(false)
 const attModalTab = ref<'attended' | 'all' | 'leave' | 'focus'>('attended')
 const openAttDetail = (tab: 'attended' | 'all' | 'leave' | 'focus') => {
   attModalTab.value = tab
   attModalVisible.value = true
+}
+
+type ExecReportType = 'production' | 'efficiency' | 'attendance' | 'anomaly' | 'compliance'
+type ExecReportPeriod = 'day' | 'week' | 'month'
+const REPORT_CATALOG: Array<{ code: ExecReportType; prefix: string; icon: string }> = [
+  { code: 'production', prefix: '生产', icon: '📦' },
+  { code: 'efficiency', prefix: '效率', icon: '⚡' },
+  { code: 'attendance', prefix: '出勤', icon: '👥' },
+  { code: 'anomaly', prefix: '异常', icon: '🚨' },
+  { code: 'compliance', prefix: '资质', icon: '🛡️' },
+]
+const REPORT_PERIOD_COLUMNS: Array<{ period: ExecReportPeriod; title: string; suffix: string; badge: string; icon: string }> = [
+  { period: 'day', title: '日报', suffix: '日报', badge: 'DAY', icon: '☀️' },
+  { period: 'week', title: '周报', suffix: '周报', badge: 'WEEK', icon: '📅' },
+  { period: 'month', title: '月报', suffix: '月报', badge: 'MONTH', icon: '📈' },
+]
+const execReportVisible = ref(false)
+const execReportType = ref<ExecReportType>('production')
+const execReportPeriod = ref<ExecReportPeriod>('day')
+const openExecReport = (type: ExecReportType, period: ExecReportPeriod) => {
+  execReportType.value = type
+  execReportPeriod.value = period
+  execReportVisible.value = true
 }
 import HolographicBrainCore from './HolographicBrainCore.vue'
 
@@ -310,6 +386,13 @@ const loading = ref(false)
 const data = ref<any>({})
 const selectedWorkshop = ref(userStore.activeWorkshopCode || '')
 const drillTeam = ref('')
+
+const canBackToDirector = computed(() =>
+  ['PLANT_DIRECTOR', 'SYS_ADMIN', 'EXECUTIVE_VIEWER', 'DATA_ADMIN'].includes(userStore.userInfo?.role || '')
+)
+const backToDirector = () => {
+  userStore.setViewScope({ role: 'PLANT_DIRECTOR' })
+}
 
 const trendChartRef = ref<HTMLElement | null>(null)
 let trendChart: echarts.ECharts | null = null
@@ -539,4 +622,16 @@ onUnmounted(() => {
   .ai-brain-center { display: none; }
   .ai-quadrant-grid { gap: 8px; }
 }
+.exec-report-hub { display: flex; flex-direction: column; min-height: 0; }
+.report-three-cols { margin-top: 6px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; flex: 1; min-height: 0; overflow-y: auto; }
+.report-col { background: rgba(6, 22, 54, 0.85); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
+.report-col-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; padding-bottom: 4px; border-bottom: 1px dashed rgba(148, 163, 184, 0.3); }
+.col-head-day { color: #38bdf8; }
+.col-head-week { color: #4ade80; }
+.col-head-month { color: #fde047; }
+.col-tag { font-size: 10px; padding: 1px 5px; border-radius: 3px; background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+.report-links { display: flex; flex-direction: column; gap: 4px; }
+.report-link-item { display: flex; justify-content: space-between; align-items: center; padding: 4px 7px; border-radius: 4px; background: rgba(14, 42, 92, 0.65); border: 1px solid transparent; color: #e2e8f0; font-size: 11.5px; cursor: pointer; transition: all 0.18s; }
+.report-link-item:hover { border-color: #00f0ff; background: rgba(30, 64, 135, 0.92); color: #ffffff; transform: translateX(2px); }
+.rl-arrow { font-size: 10.5px; color: #7dd3fc; }
 </style>

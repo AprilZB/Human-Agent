@@ -1074,7 +1074,16 @@ def resolve_operator_personnel_scope(db, user=None, requested_workshop: str = No
 
     # 1. 从车间管理矩阵读取该操作者管辖的全部车间
     managed_ws = set()
-    if emp_id:
+    # 1a. 总监/副总若在 sys_user.managed_business_units 绑定了管辖事业部，优先展开该事业部下全部正式车间
+    user_mbu_raw = (getattr(user, "managed_business_units", None) or "").strip()
+    user_mbu_list = [x.strip() for x in user_mbu_raw.split(",") if x.strip()]
+    if role == "PLANT_DIRECTOR" and user_mbu_list:
+        for w_obj in db.query(BaseWorkshop).filter(BaseWorkshop.is_active == True).all():
+            w_bus = [x.strip() for x in str(w_obj.business_units or "").split(",") if x.strip()]
+            if any(b in w_bus for b in user_mbu_list):
+                managed_ws.add(w_obj.workshop_code)
+
+    if emp_id and not (role == "PLANT_DIRECTOR" and user_mbu_list):
         for mr in db.query(BaseWorkshopManager).filter(BaseWorkshopManager.employee_id == emp_id).all():
             if mr.workshop_code:
                 managed_ws.add(mr.workshop_code)
@@ -1304,6 +1313,7 @@ def sync_employees_from_aphr(custom_config=None):
                 existing.email = email or existing.email
                 existing.dingtalk_userid = dingtalk_userid or existing.dingtalk_userid
                 existing.job_title = job_title or existing.job_title
+                existing.job_level = (str(item.get("job_level") or "").strip()[:32] or existing.job_level)
                 existing.department_name = dept_name or existing.department_name
                 existing.status = status
                 existing.direct_manager_name = direct_mgr_name or existing.direct_manager_name
@@ -1332,6 +1342,7 @@ def sync_employees_from_aphr(custom_config=None):
                     email=email,
                     dingtalk_userid=dingtalk_userid,
                     job_title=job_title or None,
+                    job_level=str(item.get("job_level") or "").strip()[:32] or None,
                     workshop_code=resolved_workshop,
                     department_name=dept_name or None,
                     status=status,
@@ -1591,7 +1602,8 @@ ATT_SCHEDULE_DESC = (
 
 ATT_CRON_SPECS = [
     ("aphr_att_morning_peak_1", {"hour": "7", "minute": "50"}, 2),
-    ("aphr_att_morning_peak_2", {"hour": "8", "minute": "5,20,35,50"}, 2),
+    ("aphr_att_morning_peak_2", {"hour": "8", "minute": "5,20,30,45"}, 2),
+    ("aphr_att_morning_followup", {"hour": "9", "minute": "5,30"}, 2),
     ("aphr_att_daytime", {"hour": "10-19", "minute": "5"}, 2),
     ("aphr_att_evening_peak_1", {"hour": "19", "minute": "50"}, 2),
     ("aphr_att_evening_peak_2", {"hour": "20", "minute": "5,20,35,50"}, 2),
@@ -1699,57 +1711,168 @@ def fetch_aphr_attendance_records(base_url: str, token: str, start_date: str, en
     return all_items
 
 
+def _parse_shift_window(shift_code: str, work_date_str: str, check_in_dt):
+    """
+    根据班次名称解析应上班时间与应下班时间：
+    - 识别“休息”/“OFF”排班日（不判迟到早退）；
+    - 支持盖雅/APHR 透出的 HH:MM-HH:MM 格式（如 JX05-21:00-05:00-晚班、白班8:00-20:00 等）；
+    - 支持盖雅 4 位紧凑时间编码 HHMM-HHMM（如 A8003-0730-1630、A8001-0830-1730）；
+    - 支持“常白班”/“高管常白班”（默认 08:30-17:30）；
+    - 若暂未透出具体时间段，则默认白班 08:00-20:00、夜班 20:00-08:00（跨日）。
+    返回 (normalized_shift_code, shift_start_dt, shift_end_dt)。
+    """
+    import re
+    try:
+        base_d = datetime.strptime(work_date_str[:10], "%Y-%m-%d").date()
+    except Exception:
+        return (shift_code or "白班"), None, None
+
+    raw_sc = (shift_code or "").strip()
+    if raw_sc in ("休息", "休", "OFF", "公休", "法定假"):
+        return raw_sc, None, None
+
+    m = re.search(r"(\d{1,2}):(\d{2})\s*[-~至]\s*(\d{1,2}):(\d{2})", raw_sc)
+    if m:
+        sh, sm, eh, em = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))
+        start_dt = datetime(base_d.year, base_d.month, base_d.day, sh % 24, sm % 60, 0)
+        end_dt = datetime(base_d.year, base_d.month, base_d.day, eh % 24, em % 60, 0)
+        if end_dt <= start_dt:
+            end_dt += timedelta(days=1)
+        return raw_sc, start_dt, end_dt
+
+    m4 = re.search(r"(?<!\d)(\d{2})(\d{2})\s*[-~至]\s*(\d{2})(\d{2})(?!\d)", raw_sc)
+    if m4:
+        sh, sm, eh, em = int(m4.group(1)), int(m4.group(2)), int(m4.group(3)), int(m4.group(4))
+        if 0 <= sh <= 23 and 0 <= sm <= 59 and 0 <= eh <= 23 and 0 <= em <= 59:
+            start_dt = datetime(base_d.year, base_d.month, base_d.day, sh, sm, 0)
+            end_dt = datetime(base_d.year, base_d.month, base_d.day, eh, em, 0)
+            if end_dt <= start_dt:
+                end_dt += timedelta(days=1)
+            return raw_sc, start_dt, end_dt
+
+    if "常白" in raw_sc:
+        start_dt = datetime(base_d.year, base_d.month, base_d.day, 8, 30, 0)
+        end_dt = datetime(base_d.year, base_d.month, base_d.day, 17, 30, 0)
+        return raw_sc, start_dt, end_dt
+
+    is_night = ("夜" in raw_sc or "晚班" in raw_sc) or (not raw_sc and check_in_dt is not None and check_in_dt.hour >= 17)
+    if is_night:
+        start_dt = datetime(base_d.year, base_d.month, base_d.day, 20, 0, 0)
+        end_dt = datetime(base_d.year, base_d.month, base_d.day, 8, 0, 0) + timedelta(days=1)
+        return (raw_sc or "夜班20:00-08:00"), start_dt, end_dt
+    else:
+        start_dt = datetime(base_d.year, base_d.month, base_d.day, 8, 0, 0)
+        end_dt = datetime(base_d.year, base_d.month, base_d.day, 20, 0, 0)
+        return (raw_sc or "白班8:00-20:00"), start_dt, end_dt
+
+
+def _floor_to_quarter_hour(hours: float) -> float:
+    """加班时长以 15 分钟（0.25H）为单位向下取整，不满 15 分钟不计"""
+    import math
+    if hours <= 0:
+        return 0.0
+    return round(math.floor(hours * 4.0 + 1e-9) / 4.0, 2)
+
+
 def _infer_shift_and_overtime(rec: dict, holiday_set: set) -> tuple:
     """
-    结合 APHR 考勤规则（白班 08:00~20:00，工作日加班 = actual_hours - 1.25 - 8.0，节假日全额计加班）
-    与 APHR 后续上线字段兼容逻辑，解析 (shift_code, is_holiday, calculated_overtime, att_type, att_status)。
+    严格按业务确认的考勤与加班规则解析 (shift_code, is_holiday, calculated_overtime, att_type, att_status)：
+      1. 班次：优先采用盖雅/APHR 透出的 shift_name/shift_code（支持 8:00-20:00、20:00-08:00、20:30-08:30 等动态解析），
+         未透出时按打卡时段默认白班8:00-20:00 / 夜班20:00-08:00；
+      2. 加班工时（以 15 分钟为单位，不满 15 分钟不计，即向下取整到 0.25H）：
+         - 工作日：max(0, 上班时长 - 1.25H吃饭时间 - 正常出勤8H)
+         - 周末 / 国家法定节假日：上班时长全额计入加班工时
+         - 无完整上下班双边打卡时暂记 0.0H；
+      3. 迟到/早退判定（不覆盖请假/休假/旷工状态）：
+         - 签到时间晚于班次上班时间 -> 迟到；
+         - 签退时间早于班次下班时间 -> 早退；
+         - 两者同时满足 -> 迟到/早退。
     """
     work_date_str = str(rec.get("work_date") or "").strip()[:10]
     check_in = _parse_iso_dt_safe(rec.get("check_in"))
     check_out = _parse_iso_dt_safe(rec.get("check_out"))
     actual_h = round(float(rec.get("actual_hours") or 0.0), 2)
 
-    # 1. 节假日判定（APHR 节假日表优先，周末作为辅助参考仅在节假日表为空时使用）
-    is_hol = work_date_str in holiday_set
+    check_in_dt = None
+    check_out_dt = None
+    if check_in:
+        try:
+            check_in_dt = datetime.strptime(check_in[:19], "%Y-%m-%d %H:%M:%S")
+        except Exception:
+            check_in_dt = None
+    if check_out:
+        try:
+            check_out_dt = datetime.strptime(check_out[:19], "%Y-%m-%d %H:%M:%S")
+        except Exception:
+            check_out_dt = None
 
-    # 2. 班次推断（优先采用 APHR 后续透出的 shift_name/shift_code）
-    shift_code = str(rec.get("shift_name") or rec.get("shift_code") or "").strip()
-    if not shift_code:
-        if check_in and len(check_in) >= 13:
-            try:
-                hh = int(check_in[11:13])
-                shift_code = "夜班" if hh >= 17 else "白班"
-            except Exception:
-                shift_code = "白班"
-        else:
-            shift_code = "白班"
-
-    # 3. 加班工时：正式加班计算规则待业务确认前不自行估算；仅采用 APHR 明确透出的 overtime_hours/calculated_overtime，否则置 0
-    raw_ot = rec.get("overtime_hours")
-    if raw_ot is None:
-        raw_ot = rec.get("calculated_overtime")
-    if raw_ot is not None and str(raw_ot).strip() != "":
-        calc_ot = round(max(0.0, float(raw_ot)), 2)
+    # 1. 节假日/周末判定（APHR 节假日表优先，表为空时兜底按周六/周日）
+    if holiday_set:
+        is_hol = work_date_str in holiday_set
     else:
-        calc_ot = 0.0
+        try:
+            is_hol = datetime.strptime(work_date_str, "%Y-%m-%d").weekday() >= 5
+        except Exception:
+            is_hol = False
 
-    # 4. 出勤类型与状态（兼容 APHR 后续上线的 leave_type / attendance_type / status）
+    # 2. 班次解析（支持盖雅接口动态班次时间段）
+    raw_shift = str(rec.get("shift_name") or rec.get("shift_code") or "").strip()
+    shift_code, shift_start_dt, shift_end_dt = _parse_shift_window(raw_shift, work_date_str, check_in_dt)
+
+    # 3. 加班工时计算（优先使用完整打卡区间计算上班时长，再按 15 分钟向下取整）
+    raw_ot_from_aphr = rec.get("overtime_hours")
+    if raw_ot_from_aphr is None:
+        raw_ot_from_aphr = rec.get("calculated_overtime")
+
+    if raw_ot_from_aphr is not None and str(raw_ot_from_aphr).strip() != "":
+        calc_ot = _floor_to_quarter_hour(max(0.0, float(raw_ot_from_aphr)))
+    else:
+        work_hours = 0.0
+        if check_in_dt and check_out_dt and check_out_dt > check_in_dt:
+            work_hours = (check_out_dt - check_in_dt).total_seconds() / 3600.0
+        elif actual_h > 0 and check_in_dt and check_out_dt:
+            work_hours = actual_h
+
+        if work_hours > 0:
+            if is_hol:
+                raw_ot = work_hours
+            else:
+                raw_ot = max(0.0, work_hours - 1.25 - 8.0)
+            calc_ot = _floor_to_quarter_hour(raw_ot)
+        else:
+            calc_ot = 0.0
+
+    # 4. 出勤类型与迟到/早退状态判定（保留盖雅/APHR 明确的请假/休假/旷工状态）
     leave_type = str(rec.get("leave_type") or "").strip()
     att_type = str(rec.get("attendance_type") or "").strip() or leave_type
     att_status = str(rec.get("status") or "").strip()
 
-    if leave_type and not att_status:
-        att_status = leave_type
-    if not att_type:
-        if att_status:
+    leave_or_absent_kw = ("请假", "病假", "事假", "年假", "调休", "婚假", "产假", "陪产假", "丧假", "旷工", "缺勤", "休息")
+    has_special_status = any(k in f"{leave_type} {att_type} {att_status}" for k in leave_or_absent_kw)
+
+    if not has_special_status and (check_in_dt or check_out_dt):
+        is_late = bool(check_in_dt and shift_start_dt and check_in_dt > shift_start_dt)
+        is_early = bool(check_out_dt and shift_end_dt and check_out_dt < shift_end_dt)
+        if is_late and is_early:
+            derived_status = "迟到/早退"
+        elif is_late:
+            derived_status = "迟到"
+        elif is_early:
+            derived_status = "早退"
+        else:
+            derived_status = "正常"
+
+        if not att_status or att_status == "正常":
+            att_status = derived_status
+        if not att_type:
+            att_type = derived_status
+    else:
+        if leave_type and not att_status:
+            att_status = leave_type
+        if not att_type and att_status:
             att_type = att_status
-        elif check_in or check_out:
-            att_type = "正常"
-    if not att_status:
-        if att_type:
+        if not att_status and att_type:
             att_status = att_type
-        elif check_in or check_out:
-            att_status = "正常"
 
     return shift_code[:50], (1 if is_hol else 0), calc_ot, (att_type[:50] if att_type else None), (att_status[:50] if att_status else None)
 
@@ -1820,18 +1943,63 @@ def sync_attendance_from_aphr(
 
         ordered_keys = sorted(dedup_map.keys())
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        # 预取本地已同步的盖雅权威排班/请假/出差/加班信息，确保打卡同步不会覆盖盖雅排班与假勤单据
+        existing_gaia_map = {}
+        try:
+            raw_conn_pre = _get_local_raw_conn()
+            try:
+                with raw_conn_pre.cursor() as pcur:
+                    pcur.execute(
+                        "SELECT employee_id, attendance_date, gaia_shift_name, "
+                        "gaia_leave_hours, gaia_overtime_hours, attendance_type, attendance_status "
+                        "FROM biz_employee_attendance "
+                        "WHERE attendance_date >= %s AND attendance_date <= %s AND gaia_sync_time IS NOT NULL",
+                        (s_date, e_date),
+                    )
+                    for r in pcur.fetchall():
+                        d_key = r[1].strftime("%Y-%m-%d") if hasattr(r[1], "strftime") else str(r[1])[:10]
+                        existing_gaia_map[(str(r[0]), d_key)] = {
+                            "gaia_shift_name": r[2],
+                            "gaia_leave_hours": float(r[3] or 0),
+                            "gaia_overtime_hours": float(r[4] or 0),
+                            "attendance_type": r[5],
+                            "attendance_status": r[6],
+                        }
+            finally:
+                raw_conn_pre.close()
+        except Exception:
+            existing_gaia_map = {}
+
         rows_to_upsert = []
         for eid, wd in ordered_keys:
-            rec = dedup_map[(eid, wd)]
+            rec = dict(dedup_map[(eid, wd)])
+            g_prev = existing_gaia_map.get((eid, wd))
+            if g_prev and g_prev.get("gaia_shift_name") and not rec.get("shift_name"):
+                rec["shift_name"] = g_prev["gaia_shift_name"]
+
             check_in = _parse_iso_dt_safe(rec.get("check_in"))
             check_out = _parse_iso_dt_safe(rec.get("check_out"))
             actual_h = round(float(rec.get("actual_hours") or 0.0), 2)
             sync_t = _parse_iso_dt_safe(rec.get("sync_time")) or now_str
             shift_code, is_hol, calc_ot, att_type, att_status = _infer_shift_and_overtime(rec, holiday_set)
+
+            src_tag = "APHR_GAIA"
+            if g_prev:
+                src_tag = "APHR+GAIA_API"
+                if g_prev.get("gaia_shift_name"):
+                    shift_code = str(g_prev["gaia_shift_name"])[:100]
+                if g_prev.get("gaia_overtime_hours", 0) > 0:
+                    calc_ot = g_prev["gaia_overtime_hours"]
+                prev_st = f"{g_prev.get('attendance_type') or ''} {g_prev.get('attendance_status') or ''}"
+                if any(k in prev_st for k in ("请假", "病假", "事假", "年假", "调休", "婚假", "产假", "陪产假", "丧假", "出差", "外出", "休息")):
+                    att_type = g_prev.get("attendance_type") or att_type
+                    att_status = g_prev.get("attendance_status") or att_status
+
             rows_to_upsert.append((
                 wd,
                 eid,
-                shift_code,
+                shift_code[:100],
                 is_hol,
                 check_in,
                 check_out,
@@ -1840,7 +2008,7 @@ def sync_attendance_from_aphr(
                 att_type,
                 att_status,
                 sync_t,
-                "APHR_GAIA",
+                src_tag,
             ))
 
         upsert_sql = """

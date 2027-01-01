@@ -1,5 +1,5 @@
 from flask import Blueprint, jsonify, request, send_file
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, and_
 from datetime import datetime, timedelta
 import calendar
 from app.core.database import SessionLocal
@@ -14,25 +14,186 @@ def clean_dict(d):
     for k, v in ret.items():
         if hasattr(v, 'isoformat'):
             ret[k] = v.isoformat()
+        elif isinstance(v, (bool, int)):
+            ret[k] = v
         elif hasattr(v, '__float__'):
             ret[k] = float(v)
     return ret
 
+def _calc_workshop_efficiency_index(
+    db,
+    workshop_code: str,
+    start_date_str: str,
+    end_date_str: str,
+    actual_inbound: float,
+    inbound_by_material: dict = None,
+) -> dict:
+    """
+    计算车间效率系数：
+      效率系数 = 实际入库 / 车间员工出勤工时 × 效率系数
+    支持双层级系数：
+      - 优先按物料主数据 base_material.efficiency_coefficient 分物料加权求和：sum(物料实际入库 × 物料系数) / 车间出勤工时；
+      - 未维护物料级系数时，回退使用车间级 base_workshop.efficiency_coefficient（如后部备件=0.18、中包装车间=0.172）。
+    """
+    from app.models.master_data import BaseWorkshop
+    from app.services.workshop_mapping import get_material_efficiency_map
+
+    ws_code = (workshop_code or "").strip()
+    if not ws_code:
+        return {
+            "efficiency_index": None,
+            "workshop_coef": None,
+            "attendance_hours": 0.0,
+            "efficiency_hint": "请选择具体车间计算",
+        }
+
+    ws = db.query(BaseWorkshop).filter(BaseWorkshop.workshop_code == ws_code).first()
+    ws_coef = float(ws.efficiency_coefficient) if (ws and ws.efficiency_coefficient is not None) else None
+
+    mat_coef_map = {}
+    if inbound_by_material:
+        mat_coef_map = get_material_efficiency_map(db, list(inbound_by_material.keys()))
+
+    if ws_coef is None and not mat_coef_map:
+        return {
+            "efficiency_index": None,
+            "workshop_coef": None,
+            "attendance_hours": 0.0,
+            "efficiency_hint": f"车间【{ws_code}】暂未维护效率系数",
+        }
+
+    emps = (
+        db.query(BaseEmployee.employee_id)
+        .filter(
+            BaseEmployee.status == "在职",
+            BaseEmployee.workshop_code == ws_code,
+        )
+        .all()
+    )
+    eids = [e[0] for e in emps]
+    att_hours = 0.0
+    if eids:
+        att_q = db.query(BizEmployeeAttendance).filter(BizEmployeeAttendance.employee_id.in_(eids))
+        if start_date_str:
+            att_q = att_q.filter(BizEmployeeAttendance.attendance_date >= start_date_str[:10])
+        if end_date_str:
+            att_q = att_q.filter(BizEmployeeAttendance.attendance_date <= end_date_str[:10])
+        for a in att_q.all():
+            pin = a.actual_punch_in
+            pout = a.actual_punch_out
+            if isinstance(pin, datetime) and isinstance(pout, datetime) and pout > pin:
+                raw_h = (pout - pin).total_seconds() / 3600.0
+                if a.is_holiday:
+                    att_hours += raw_h
+                else:
+                    att_hours += max(0.0, raw_h - 1.25)
+
+    att_hours = round(att_hours, 2)
+    if att_hours <= 0:
+        return {
+            "efficiency_index": None,
+            "workshop_coef": ws_coef,
+            "attendance_hours": 0.0,
+            "efficiency_hint": f"系数 {ws_coef if ws_coef is not None else '物料级'}，筛选期暂无出勤工时",
+        }
+
+    if mat_coef_map and inbound_by_material:
+        weighted_sum = 0.0
+        used_mat_cnt = 0
+        for mc, qty in inbound_by_material.items():
+            c = mat_coef_map.get(mc)
+            if c is not None:
+                used_mat_cnt += 1
+                weighted_sum += float(qty or 0.0) * c
+            elif ws_coef is not None:
+                weighted_sum += float(qty or 0.0) * ws_coef
+        eff_val = round(weighted_sum / att_hours, 4)
+        return {
+            "efficiency_index": eff_val,
+            "workshop_coef": ws_coef,
+            "attendance_hours": att_hours,
+            "efficiency_hint": f"按物料系数({used_mat_cnt}项)加权 / 出勤 {att_hours}H",
+        }
+
+    eff_val = round((float(actual_inbound or 0.0) / att_hours) * ws_coef, 4)
+    return {
+        "efficiency_index": eff_val,
+        "workshop_coef": ws_coef,
+        "attendance_hours": att_hours,
+        "efficiency_hint": f"实际入库 {round(float(actual_inbound or 0), 2)} / 出勤 {att_hours}H × 系数 {ws_coef}",
+    }
+
+
+@report_bp.route("/production/options", methods=["GET"])
+def get_production_report_options():
+    """返回生产报表筛选选项：工厂列表、本系统正式车间（含物料归属数与已映射SAP工作中心）及SAP工作中心清单"""
+    from app.models.master_data import BaseWorkshop
+    from app.services.workshop_mapping import (
+        get_all_workshop_sap_mappings,
+        get_distinct_sap_work_centers,
+        get_workshop_material_counts,
+    )
+
+    db = SessionLocal()
+    try:
+        fac_rows = (
+            db.query(BizProductionOrder.factory_no)
+            .filter(BizProductionOrder.factory_no.isnot(None), BizProductionOrder.factory_no != "")
+            .distinct()
+            .order_by(BizProductionOrder.factory_no.asc())
+            .all()
+        )
+        factories = [r[0] for r in fac_rows]
+
+        ws_map = get_all_workshop_sap_mappings(db)
+        mat_cnt_map = get_workshop_material_counts(db)
+        workshops = []
+        for w in db.query(BaseWorkshop).order_by(BaseWorkshop.workshop_code.asc()).all():
+            wcs = ws_map.get(w.workshop_code, [])
+            mcnt = mat_cnt_map.get(w.workshop_code, 0)
+            workshops.append({
+                "workshop_code": w.workshop_code,
+                "workshop_name": w.workshop_name or w.workshop_code,
+                "sap_work_centers": wcs,
+                "mapped_count": len(wcs),
+                "material_count": mcnt,
+            })
+
+        sap_work_centers = get_distinct_sap_work_centers(db, limit=200)
+        return jsonify({
+            "factories": factories,
+            "workshops": workshops,
+            "sap_work_centers": sap_work_centers,
+        })
+    finally:
+        db.close()
+
+
 @report_bp.route("/production", methods=["GET"])
 def get_production_report():
     """
-    生产报表（基于生产订单 + 报工确认 + 订单状态联合查询，支持分页与筛选期全局KPI聚合）。
+    生产报表（基于生产订单 + 报工确认 + 订单状态联合查询，支持按工厂/正式车间/SAP工作中心分页与筛选期全局KPI聚合）。
     口径说明：
     - 剔除已冲销（reversed_flag='Y'）与取消抵消（cancel_flag='Y'）的报工记录；
     - 多工序订单的“报工良品”取该订单末道有有效报工工序的累计良品（避免每道工序重复累加导致达成率虚高）；
-    - “报工废品”汇总该订单全部工序的有效报废之和。
+    - “报工废品”汇总该订单全部工序的有效报废之和；
+    - 按正式车间（workshop_code）筛选时，通过 BaseWorkshop.sap_work_center_code 及 BaseWorkshopAlias(SAP) 映射为 SAP 工作中心集合进行精准过滤。
     """
+    from app.models.sap_sync import SapOdsOrderOperation
+    from app.services.workshop_mapping import (
+        resolve_workshop_order_filter,
+        get_sap_wc_to_workshop_map,
+        parse_work_center_codes,
+    )
+
     db = SessionLocal()
     try:
         start_date = (request.args.get('start_date') or '').strip()
         end_date = (request.args.get('end_date') or '').strip()
         product_code = (request.args.get('product_code') or '').strip()
         factory_no = (request.args.get('factory_no') or '').strip()
+        workshop_code = (request.args.get('workshop_code') or '').strip()
+        work_center = (request.args.get('work_center') or '').strip().upper()
         status = (request.args.get('status') or '').strip()
         page = max(int(request.args.get('page', 1)), 1)
         size = min(max(int(request.args.get('size', 50)), 10), 200)
@@ -55,11 +216,61 @@ def get_production_report():
                 BizProductionOrder.order_code.like(f"%{product_code}%"),
             ))
 
+        unmapped_workshop = False
+        mapping_hint = ""
+        if workshop_code:
+            mode, mat_codes, mapped_wcs = resolve_workshop_order_filter(db, workshop_code)
+            if mode == "material":
+                q = q.filter(BizProductionOrder.material_code.in_(mat_codes))
+            elif mode == "work_center":
+                wc_order_subq = (
+                    db.query(SapOdsOrderOperation.order_no)
+                    .filter(SapOdsOrderOperation.work_center.in_(mapped_wcs))
+                    .distinct()
+                    .subquery()
+                )
+                q = q.filter(BizProductionOrder.order_code.in_(wc_order_subq))
+            else:
+                unmapped_workshop = True
+                mapping_hint = (
+                    f"车间【{workshop_code}】尚未在「物料档案」维护所属车间，也未在「车间与管理矩阵」配置 SAP 工作中心。"
+                )
+                return jsonify({
+                    "total": 0,
+                    "page": page,
+                    "size": size,
+                    "unmapped_workshop": True,
+                    "mapping_hint": mapping_hint,
+                    "summary": {
+                        "total_orders": 0,
+                        "total_target": 0,
+                        "total_actual_output": 0,
+                        "total_completed": 0,
+                        "total_scrap": 0,
+                        "achievement_rate": 0.0,
+                        "yield_rate": None,
+                        "efficiency_index": None,
+                        "workshop_coef": None,
+                        "attendance_hours": 0.0,
+                        "efficiency_hint": "暂未配置映射",
+                    },
+                    "records": [],
+                })
+        elif work_center:
+            wc_order_subq = (
+                db.query(SapOdsOrderOperation.order_no)
+                .filter(SapOdsOrderOperation.work_center == work_center)
+                .distinct()
+                .subquery()
+            )
+            q = q.filter(BizProductionOrder.order_code.in_(wc_order_subq))
+
         total = q.count()
 
         # 筛选期全局 KPI 聚合（单条 SQL 汇总，不依赖单页数据）
         order_subq = q.with_entities(
             BizProductionOrder.order_code.label("order_code"),
+            BizProductionOrder.material_code.label("material_code"),
             BizProductionOrder.target_quantity.label("target_quantity"),
         ).subquery()
 
@@ -71,6 +282,7 @@ def get_production_report():
         per_op_rows = (
             db.query(
                 BizProductionConfirmation.order_code,
+                order_subq.c.material_code,
                 BizProductionConfirmation.operation_activity,
                 func.coalesce(func.sum(BizProductionConfirmation.yield_quantity), 0).label("y_sum"),
                 func.coalesce(func.sum(BizProductionConfirmation.scrap_quantity), 0).label("s_sum"),
@@ -80,7 +292,7 @@ def get_production_report():
                 BizProductionConfirmation.reversed_flag == 'N',
                 BizProductionConfirmation.cancel_flag == 'N',
             )
-            .group_by(BizProductionConfirmation.order_code, BizProductionConfirmation.operation_activity)
+            .group_by(BizProductionConfirmation.order_code, order_subq.c.material_code, BizProductionConfirmation.operation_activity)
             .all()
         )
 
@@ -88,23 +300,35 @@ def get_production_report():
         order_agg = {}
         for r in per_op_rows:
             oc = r.order_code
+            mc = r.material_code or ""
             op_key = str(r.operation_activity or "")
             yv = float(r.y_sum or 0)
             sv = float(r.s_sum or 0)
             entry = order_agg.get(oc)
             if entry is None:
-                order_agg[oc] = {"max_op": op_key, "completed": yv, "scrap": sv}
+                order_agg[oc] = {"max_op": op_key, "completed": yv, "scrap": sv, "material_code": mc}
             else:
                 entry["scrap"] += sv
                 if (op_key > entry["max_op"] and yv > 0) or (entry["completed"] == 0 and yv > 0):
                     entry["max_op"] = op_key
                     entry["completed"] = yv
 
+        inbound_by_mat = {}
+        for v in order_agg.values():
+            mc = v.get("material_code") or ""
+            if mc:
+                inbound_by_mat[mc] = inbound_by_mat.get(mc, 0.0) + float(v["completed"] or 0.0)
+
         total_completed_period = round(sum(v["completed"] for v in order_agg.values()), 2)
         total_scrap_period = round(sum(v["scrap"] for v in order_agg.values()), 2)
-        period_out = total_completed_period + total_scrap_period
-        period_ach = round((total_completed_period / total_target_period * 100), 1) if total_target_period > 0 else 0.0
+        period_out = round(total_completed_period + total_scrap_period, 2)
+        # 计划达成率 = 实际产出(良品+不良品) / 计划产出 × 100%
+        period_ach = round((period_out / total_target_period * 100), 1) if total_target_period > 0 else 0.0
+        # 合格率 = 良品 / 实际产出 × 100%
         period_fpy = round((total_completed_period / period_out * 100), 2) if period_out > 0 else None
+        eff_info = _calc_workshop_efficiency_index(
+            db, workshop_code, start_date, end_date, total_completed_period, inbound_by_material=inbound_by_mat
+        )
 
         # 当前页订单明细
         orders = (
@@ -182,21 +406,32 @@ def get_production_report():
                     line, desc = picked
                     current_op_map[oc] = f"[{line}] {desc}".strip() if line else (desc or "-")
 
+        wc_to_ws = get_sap_wc_to_workshop_map(db)
         records = []
         for o in orders:
             agg = order_agg.get(o.order_code, {"completed": 0.0, "scrap": 0.0})
             completed = round(agg["completed"], 2)
             scrap = round(agg["scrap"], 2)
             target_qty = float(o.target_quantity or 0)
-            total_out = completed + scrap
-            achievement_rate = round((completed / target_qty * 100), 1) if target_qty > 0 else 0.0
+            total_out = round(completed + scrap, 2)
+            # 计划达成率 = 实际产出 / 计划产量 × 100%
+            achievement_rate = round((total_out / target_qty * 100), 1) if target_qty > 0 else 0.0
+            # 合格率 = 良品 / 实际产出 × 100%
             yield_rate = round((completed / total_out * 100), 2) if total_out > 0 else None
+
+            mapped_ws_names = []
+            for wc in parse_work_center_codes(o.work_centers or ""):
+                for wn in wc_to_ws.get(wc, []):
+                    if wn not in mapped_ws_names:
+                        mapped_ws_names.append(wn)
 
             d = clean_dict(o)
             d['current_operation'] = current_op_map.get(o.order_code, '-')
             d['material_desc'] = fac_mat_map.get((o.factory_no, o.material_code)) or mat_map.get(o.material_code, '')
             d['workshop_code'] = o.work_centers or '-'
+            d['mapped_workshop'] = '、'.join(mapped_ws_names) if mapped_ws_names else ''
             d['scheduled_start_date'] = o.plan_start_time.strftime('%Y-%m-%d') if o.plan_start_time else ''
+            d['actual_output'] = total_out
             d['total_completed'] = completed
             d['total_scrap'] = scrap
             d['achievement_rate'] = achievement_rate
@@ -207,13 +442,20 @@ def get_production_report():
             "total": total,
             "page": page,
             "size": size,
+            "unmapped_workshop": unmapped_workshop,
+            "mapping_hint": mapping_hint,
             "summary": {
                 "total_orders": total,
                 "total_target": round(total_target_period, 2),
+                "total_actual_output": period_out,
                 "total_completed": total_completed_period,
                 "total_scrap": total_scrap_period,
                 "achievement_rate": period_ach,
                 "yield_rate": period_fpy,
+                "efficiency_index": eff_info["efficiency_index"],
+                "workshop_coef": eff_info["workshop_coef"],
+                "attendance_hours": eff_info["attendance_hours"],
+                "efficiency_hint": eff_info["efficiency_hint"],
             },
             "records": records,
         })
@@ -248,57 +490,176 @@ def _get_current_report_user(db):
     return _get_current_user_from_request(db)
 
 
+def _query_overtime_summary_rows(db, user, start_date=None, end_date=None, req_ws="", keyword=""):
+    from sqlalchemy import case
+    from app.services.aphr_service import resolve_operator_personnel_scope
+    from app.services.gaia_service import ensure_gaia_tables_and_columns
+
+    ensure_gaia_tables_and_columns()
+    scope = resolve_operator_personnel_scope(db, user=user, requested_workshop=req_ws)
+    allowed_eids = scope.get("allowed_employee_ids")
+
+    leave_cond = or_(
+        BizEmployeeAttendance.gaia_leave_hours > 0,
+        BizEmployeeAttendance.attendance_status.like("%请假%"),
+        BizEmployeeAttendance.attendance_type.like("%假%"),
+    )
+    trip_cond = or_(
+        BizEmployeeAttendance.attendance_status.like("%出差%"),
+        BizEmployeeAttendance.attendance_type.like("%出差%"),
+        BizEmployeeAttendance.attendance_type.like("%外出%"),
+    )
+    punch_cond = or_(
+        BizEmployeeAttendance.actual_punch_in.isnot(None),
+        BizEmployeeAttendance.actual_punch_out.isnot(None),
+    )
+
+    q = db.query(
+        BizEmployeeAttendance.employee_id,
+        BaseEmployee.name,
+        BaseEmployee.workshop_code,
+        func.max(BizEmployeeAttendance.gaia_org_name).label("gaia_org_name"),
+        func.max(BizEmployeeAttendance.shift_code).label("latest_shift"),
+        func.sum(case((punch_cond, 1), else_=0)).label("punch_days"),
+        func.sum(case((leave_cond, 1), else_=0)).label("leave_days"),
+        func.sum(case((trip_cond, 1), else_=0)).label("trip_days"),
+        func.coalesce(func.sum(BizEmployeeAttendance.calculated_overtime), 0).label("total_overtime"),
+        func.coalesce(func.sum(BizEmployeeAttendance.gaia_overtime_hours), 0).label("gaia_overtime_hours"),
+    ).outerjoin(
+        BaseEmployee, BizEmployeeAttendance.employee_id == BaseEmployee.employee_id
+    )
+
+    if allowed_eids is not None:
+        if not allowed_eids:
+            return [], scope
+        q = q.filter(BizEmployeeAttendance.employee_id.in_(list(allowed_eids)))
+    else:
+        if req_ws:
+            q = q.filter(or_(
+                BaseEmployee.workshop_code == req_ws,
+                BaseEmployee.workshop_code.like(f"%{req_ws}%"),
+                BizEmployeeAttendance.gaia_org_name.like(f"%{req_ws}%"),
+            ))
+        else:
+            # 管理员/全厂视角：展示正式生产车间人员及已从盖雅接口直接拉取到的员工
+            q = q.filter(or_(
+                and_(BaseEmployee.workshop_code.isnot(None), BaseEmployee.workshop_code != ''),
+                BizEmployeeAttendance.gaia_sync_time.isnot(None),
+            ))
+
+    if keyword:
+        lk = f"%{keyword}%"
+        q = q.filter(or_(
+            BizEmployeeAttendance.employee_id.like(lk),
+            BaseEmployee.name.like(lk),
+            BaseEmployee.workshop_code.like(lk),
+            BizEmployeeAttendance.gaia_org_name.like(lk),
+            BizEmployeeAttendance.shift_code.like(lk),
+        ))
+
+    if start_date:
+        q = q.filter(BizEmployeeAttendance.attendance_date >= start_date)
+    if end_date:
+        q = q.filter(BizEmployeeAttendance.attendance_date <= end_date)
+
+    q = q.group_by(
+        BizEmployeeAttendance.employee_id,
+        BaseEmployee.name,
+        BaseEmployee.workshop_code,
+    ).order_by(
+        func.coalesce(func.sum(BizEmployeeAttendance.gaia_overtime_hours), 0).desc(),
+        func.coalesce(func.sum(BizEmployeeAttendance.calculated_overtime), 0).desc(),
+        BizEmployeeAttendance.employee_id.asc(),
+    )
+
+    res = []
+    for row in q.all():
+        res.append({
+            "employee_id": row[0],
+            "employee_name": row[1] or row[0],
+            "workshop_code": row[2] or row[3] or "-",
+            "gaia_org_name": row[3] or "",
+            "latest_shift": row[4] or "-",
+            "punch_days": int(row[5] or 0),
+            "leave_days": int(row[6] or 0),
+            "trip_days": int(row[7] or 0),
+            "total_overtime": round(float(row[8] or 0), 2),
+            "gaia_overtime_hours": round(float(row[9] or 0), 2),
+        })
+    return res, scope
+
+
 @report_bp.route("/overtime", methods=["GET"])
 def get_overtime_report():
-    from app.services.aphr_service import resolve_operator_personnel_scope
     db = SessionLocal()
     try:
-        start_date = request.args.get('start_date')
-        end_date = request.args.get('end_date')
+        start_date = (request.args.get('start_date') or '').strip() or None
+        end_date = (request.args.get('end_date') or '').strip() or None
         req_ws = (request.args.get('workshop_code') or '').strip()
+        keyword = (request.args.get('keyword') or '').strip()
 
         user = _get_current_report_user(db)
-        scope = resolve_operator_personnel_scope(db, user=user, requested_workshop=req_ws)
-        allowed_eids = scope.get("allowed_employee_ids")
-
-        q = db.query(
-            BizEmployeeAttendance.employee_id,
-            BaseEmployee.name,
-            func.sum(BizEmployeeAttendance.calculated_overtime).label('total_overtime')
-        ).outerjoin(
-            BaseEmployee, BizEmployeeAttendance.employee_id == BaseEmployee.employee_id
+        rows, _ = _query_overtime_summary_rows(
+            db, user=user, start_date=start_date, end_date=end_date, req_ws=req_ws, keyword=keyword
         )
-
-        # 严格按当前登录人权限范围隔离（班组长仅看所属/管辖车间，车间经理看下辖车间，绝不泄露全公司）
-        if allowed_eids is not None:
-            if not allowed_eids:
-                return jsonify([])
-            q = q.filter(BizEmployeeAttendance.employee_id.in_(list(allowed_eids)))
-        else:
-            # 管理员/全厂视角默认仅展示正式生产车间人员
-            q = q.filter(BaseEmployee.workshop_code.isnot(None), BaseEmployee.workshop_code != '')
-
-        if start_date:
-            q = q.filter(BizEmployeeAttendance.attendance_date >= start_date)
-        if end_date:
-            q = q.filter(BizEmployeeAttendance.attendance_date <= end_date)
-        
-        q = q.group_by(BizEmployeeAttendance.employee_id, BaseEmployee.name).order_by(BizEmployeeAttendance.employee_id.asc())
-        
-        res = []
-        for row in q.all():
-            res.append({
-                "employee_id": row[0],
-                "employee_name": row[1] or 'Unknown',
-                "total_overtime": round(float(row[2]), 2) if row[2] else 0.0
-            })
-        return jsonify(res)
+        return jsonify(rows)
     finally:
         db.close()
 
+
+@report_bp.route("/overtime/export", methods=["GET"])
+def export_overtime_report():
+    import io
+    import openpyxl
+
+    db = SessionLocal()
+    try:
+        start_date = (request.args.get('start_date') or '').strip() or None
+        end_date = (request.args.get('end_date') or '').strip() or None
+        req_ws = (request.args.get('workshop_code') or '').strip()
+        keyword = (request.args.get('keyword') or '').strip()
+
+        user = _get_current_report_user(db)
+        rows, _ = _query_overtime_summary_rows(
+            db, user=user, start_date=start_date, end_date=end_date, req_ws=req_ws, keyword=keyword
+        )
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "考勤假勤与加班统计"
+        ws.append(["工号", "姓名", "车间/组织", "排班班次", "打卡天数", "请假天数", "出差天数", "核算加班(H)", "盖雅单据加班(H)"])
+        for r in rows:
+            ws.append([
+                r["employee_id"],
+                r["employee_name"],
+                r["workshop_code"],
+                r["latest_shift"],
+                r["punch_days"],
+                r["leave_days"],
+                r["trip_days"],
+                r["total_overtime"],
+                r["gaia_overtime_hours"],
+            ])
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        tag = f"{start_date or ''}_{end_date or ''}".strip("_") or datetime.now().strftime("%Y%m%d")
+        return send_file(
+            buf,
+            as_attachment=True,
+            download_name=f"考勤与盖雅加班统计_{tag}.xlsx",
+            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+    finally:
+        db.close()
+
+
 @report_bp.route("/overtime/<employee_id>", methods=["GET"])
 def get_employee_overtime_detail(employee_id):
+    import json as _json
     from app.services.aphr_service import resolve_operator_personnel_scope
+    from app.services.gaia_service import ensure_gaia_tables_and_columns
+
+    ensure_gaia_tables_and_columns()
     db = SessionLocal()
     try:
         user = _get_current_report_user(db)
@@ -310,9 +671,22 @@ def get_employee_overtime_detail(employee_id):
 
         confs = db.query(BizEmployeeAttendance).filter(
             BizEmployeeAttendance.employee_id == employee_id
-        ).order_by(BizEmployeeAttendance.attendance_date.desc()).all()
+        ).order_by(BizEmployeeAttendance.attendance_date.desc()).limit(180).all()
 
-        return jsonify([clean_dict(c) for c in confs])
+        out = []
+        for c in confs:
+            d = clean_dict(c)
+            for jf in ("leaves_json", "trips_json", "overtimes_json"):
+                val = d.get(jf)
+                if isinstance(val, str):
+                    try:
+                        d[jf] = _json.loads(val)
+                    except Exception:
+                        d[jf] = []
+                elif val is None:
+                    d[jf] = []
+            out.append(d)
+        return jsonify(out)
     finally:
         db.close()
 
@@ -370,14 +744,19 @@ def get_target_team_member_ids(db, start_date=None, end_date=None, team_leader_i
             ).order_by(BaseEmployee.employee_id.asc()).limit(150).all()
             leader_subordinate_ids = [e[0] for e in leader_emps]
     else:
-        # SYS_ADMIN 或全局查看：返回全部正式生产车间在职员工
-        prod_emps = (
-            db.query(BaseEmployee.employee_id)
-            .filter(
-                BaseEmployee.status == '在职',
+        # SYS_ADMIN 或全局查看：仅返回正式生产车间（base_workshop）在职员工，排除历史废弃旧部门
+        from app.models.master_data import BaseWorkshop
+        formal_ws = [r[0] for r in db.query(BaseWorkshop.workshop_code).all() if r[0]]
+        prod_q = db.query(BaseEmployee.employee_id).filter(BaseEmployee.status == '在职')
+        if formal_ws:
+            prod_q = prod_q.filter(BaseEmployee.workshop_code.in_(formal_ws))
+        else:
+            prod_q = prod_q.filter(
                 BaseEmployee.workshop_code.isnot(None),
                 BaseEmployee.workshop_code != '',
             )
+        prod_emps = (
+            prod_q
             .order_by(BaseEmployee.workshop_code.asc(), BaseEmployee.employee_id.asc())
             .limit(500)
             .all()
@@ -442,25 +821,122 @@ def get_grading_report():
         ).all()
 
         grade_map = {}
+        remark_map = {}
         for g in grades:
             d_str = str(g.grade_date)
             if g.employee_id not in grade_map:
                 grade_map[g.employee_id] = {}
+                remark_map[g.employee_id] = {}
             score = g.score
             if score is not None and score >= 50:
                 score = score - 86
             grade_map[g.employee_id][d_str] = score
+            if g.remark and str(g.remark).strip():
+                remark_map[g.employee_id][d_str] = str(g.remark).strip()
+
+        # 查询该月考勤排班与盖雅请假/出差记录（一次性批量查询，供每日评分单元格展示真实排班）
+        import json as _json
+        att_rows = db.query(BizEmployeeAttendance).filter(
+            BizEmployeeAttendance.employee_id.in_(member_ids),
+            BizEmployeeAttendance.attendance_date >= start_date,
+            BizEmployeeAttendance.attendance_date <= end_date,
+        ).all()
+
+        schedule_map = {}
+        for a in att_rows:
+            d_str = str(a.attendance_date)[:10]
+            shift_raw = (a.gaia_shift_name or a.shift_code or "").strip()
+            att_st = (a.attendance_status or a.attendance_type or "").strip()
+            leaves = a.leaves_json
+            if isinstance(leaves, str):
+                try:
+                    leaves = _json.loads(leaves)
+                except Exception:
+                    leaves = []
+            trips = a.trips_json
+            if isinstance(trips, str):
+                try:
+                    trips = _json.loads(trips)
+                except Exception:
+                    trips = []
+
+            leave_txt = "；".join(
+                f"{x.get('type', '请假')}({x.get('duration', '')}{x.get('unit', '')}/{x.get('status', '')})"
+                for x in (leaves or []) if isinstance(x, dict)
+            )
+            trip_txt = "；".join(
+                f"{x.get('type', '出差')}({x.get('duration', '')}{x.get('unit', '')}/{x.get('status', '')})"
+                for x in (trips or []) if isinstance(x, dict)
+            )
+
+            short_label = ""
+            sched_kind = ""
+            if leaves or any(k in att_st for k in ("请假", "病假", "事假", "年假", "调休", "婚假", "产假", "陪产假", "丧假")):
+                short_label = "假"
+                sched_kind = "leave"
+            elif trips or any(k in att_st for k in ("出差", "外出")):
+                short_label = "差"
+                sched_kind = "trip"
+            elif shift_raw in ("休息", "休", "OFF", "公休", "法定假") or att_st == "休息":
+                short_label = "休"
+                sched_kind = "rest"
+            elif shift_raw:
+                if any(k in shift_raw for k in ("夜", "晚班", "20:00-08:00", "21:00-05:00", "2000-0800")):
+                    short_label = "夜"
+                    sched_kind = "night"
+                else:
+                    short_label = "白"
+                    sched_kind = "day"
+            elif a.actual_punch_in or a.actual_punch_out:
+                short_label = "白"
+                sched_kind = "day"
+
+            if short_label:
+                punch_in_s = a.actual_punch_in.strftime("%H:%M") if isinstance(a.actual_punch_in, datetime) else ""
+                punch_out_s = a.actual_punch_out.strftime("%H:%M") if isinstance(a.actual_punch_out, datetime) else ""
+                schedule_map.setdefault(a.employee_id, {})[d_str] = {
+                    "short": short_label,
+                    "kind": sched_kind,
+                    "shift": shift_raw or att_st or "在岗",
+                    "status": att_st,
+                    "punch": f"{punch_in_s}~{punch_out_s}".strip("~") if (punch_in_s or punch_out_s) else "",
+                    "leave": leave_txt,
+                    "trip": trip_txt,
+                }
+
+        # 查询该月已提交审批批次状态（按车间锁定控制）
+        from app.models.production import BizGradingMonthlyBatch
+        ws_batch_map = {}
+        batches = (
+            db.query(BizGradingMonthlyBatch)
+            .filter(BizGradingMonthlyBatch.grade_month == month_str)
+            .order_by(BizGradingMonthlyBatch.id.desc())
+            .all()
+        )
+        for b in batches:
+            if b.workshop_code not in ws_batch_map:
+                ws_batch_map[b.workshop_code] = b
 
         res = []
         for e in sorted_employees:
             e_grades = grade_map.get(e.employee_id, {})
+            e_remarks = remark_map.get(e.employee_id, {})
+            e_schedules = schedule_map.get(e.employee_id, {})
             month_delta = sum(v for v in e_grades.values() if isinstance(v, (int, float)))
+            ws_code = e.workshop_code or ""
+            b_obj = ws_batch_map.get(ws_code)
+            b_status = b_obj.status if b_obj else "DRAFT"
             res.append({
                 "employee_id": e.employee_id,
                 "employee_name": e.name,
+                "workshop_code": ws_code,
                 "grades": e_grades,
+                "remarks": e_remarks,
+                "schedules": e_schedules,
                 "total_delta": month_delta,
-                "monthly_score": 80 + month_delta
+                "monthly_score": 80 + month_delta,
+                "batch_status": b_status,
+                "batch_locked": b_status in ("PENDING", "APPROVED"),
             })
         return jsonify(res)
     finally:
@@ -470,27 +946,61 @@ def get_grading_report():
 def save_daily_grade():
     db = SessionLocal()
     try:
-        data = request.json
+        data = request.json or {}
         employee_id = str(data.get('employee_id') or '').strip()
-        grade_date = data.get('grade_date')
+        grade_date = str(data.get('grade_date') or '').strip()
         score = data.get('score')
-        remark = data.get('remark', '')
+        remark = str(data.get('remark') or '').strip()
 
         cur_user = _get_current_report_user(db)
         if cur_user and cur_user.employee_id and str(cur_user.employee_id).strip() == employee_id:
             return jsonify({"error": "自己不可对自己进行考评打分"}), 403
-        
-        # update or insert
+
+        try:
+            score_num = int(score)
+        except Exception:
+            return jsonify({"error": "分值格式不正确"}), 400
+
+        # 业务规则：有加分或扣分（score != 0）必须录入加减分说明
+        if score_num != 0 and not remark:
+            return jsonify({"error": "加分或扣分必须填写加减分说明"}), 400
+
+        # 锁定校验：若该员工所属车间该月已提交审批或已审批通过，禁止修改
+        emp = db.query(BaseEmployee).filter(BaseEmployee.employee_id == employee_id).first()
+        if emp and emp.workshop_code and len(grade_date) >= 7:
+            from app.models.production import BizGradingMonthlyBatch
+            month_str = grade_date[:7]
+            locked = (
+                db.query(BizGradingMonthlyBatch)
+                .filter(
+                    BizGradingMonthlyBatch.grade_month == month_str,
+                    BizGradingMonthlyBatch.workshop_code == emp.workshop_code,
+                    BizGradingMonthlyBatch.status.in_(["PENDING", "APPROVED"]),
+                )
+                .first()
+            )
+            if locked:
+                return jsonify({"error": f"【{emp.workshop_code}】{month_str} 考评已提交审批（{locked.status}），已锁定不可修改"}), 403
+
+        grader = (cur_user.employee_id or cur_user.username) if cur_user else None
         grade = db.query(BizEmployeeDailyGrade).filter_by(employee_id=employee_id, grade_date=grade_date).first()
         if grade:
-            grade.score = score
+            grade.score = score_num
             grade.remark = remark
+            if grader:
+                grade.graded_by = grader
         else:
-            grade = BizEmployeeDailyGrade(employee_id=employee_id, grade_date=grade_date, score=score, remark=remark)
+            grade = BizEmployeeDailyGrade(
+                employee_id=employee_id,
+                grade_date=grade_date,
+                score=score_num,
+                remark=remark,
+                graded_by=grader,
+            )
             db.add(grade)
-        
+
         db.commit()
-        return jsonify({"message": "success"})
+        return jsonify({"message": "success", "remark": remark})
     finally:
         db.close()
 
@@ -498,9 +1008,24 @@ def save_daily_grade():
 def delete_daily_grade():
     db = SessionLocal()
     try:
-        emp_id = request.args.get('employee_id')
-        g_date = request.args.get('grade_date')
+        emp_id = str(request.args.get('employee_id') or '').strip()
+        g_date = str(request.args.get('grade_date') or '').strip()
         if emp_id and g_date:
+            emp = db.query(BaseEmployee).filter(BaseEmployee.employee_id == emp_id).first()
+            if emp and emp.workshop_code and len(g_date) >= 7:
+                from app.models.production import BizGradingMonthlyBatch
+                month_str = g_date[:7]
+                locked = (
+                    db.query(BizGradingMonthlyBatch)
+                    .filter(
+                        BizGradingMonthlyBatch.grade_month == month_str,
+                        BizGradingMonthlyBatch.workshop_code == emp.workshop_code,
+                        BizGradingMonthlyBatch.status.in_(["PENDING", "APPROVED"]),
+                    )
+                    .first()
+                )
+                if locked:
+                    return jsonify({"error": f"【{emp.workshop_code}】{month_str} 考评已提交审批，已锁定不可修改"}), 403
             db.query(BizEmployeeDailyGrade).filter_by(employee_id=emp_id, grade_date=g_date).delete()
             db.commit()
         return jsonify({"message": "success"})
@@ -535,14 +1060,7 @@ def download_grading_template():
         sorted_emps = [emp_dict[eid] for eid in member_ids if eid in emp_dict]
 
         for e in sorted_emps:
-            sample_scores = [0] * days_count
-            for d in range(1, days_count + 1):
-                try:
-                    wd = datetime(year, month, d).weekday()
-                    if wd in (5, 6):
-                        sample_scores[d - 1] = "休"
-                except:
-                    pass
+            sample_scores = [""] * days_count
             formula = f"=80+SUM(C{ws.max_row+1}:{openpyxl.utils.get_column_letter(days_count+2)}{ws.max_row+1})"
             ws.append([e.employee_id, e.name] + sample_scores + [formula])
     finally:
@@ -617,7 +1135,7 @@ def export_grading_data():
                     if isinstance(val, (int, float)):
                         total_delta += val
                 else:
-                    row_data.append("休")
+                    row_data.append("")
             row_data.append(80 + total_delta)
             ws.append(row_data)
     finally:
@@ -850,16 +1368,25 @@ def _calc_period_range(period: str, ref_date_str: str):
 
 @report_bp.route("/executive/options", methods=["GET"])
 def get_executive_report_options():
-    """获取厂长经营报表可选的事业部列表、车间列表与报表目录"""
+    """获取经营报表可选的事业部列表、车间列表与报表目录（严格按当前登录人权限范围过滤，不得越界）"""
     from app.models.master_data import BaseWorkshop
+    from app.services.aphr_service import resolve_operator_personnel_scope
+
     db = SessionLocal()
     try:
-        workshops = (
-            db.query(BaseWorkshop)
-            .filter(BaseWorkshop.is_active == True)
-            .order_by(BaseWorkshop.workshop_code.asc())
-            .all()
-        )
+        user = _get_current_report_user(db)
+        scope = resolve_operator_personnel_scope(db, user=user)
+        can_view_all = bool(scope.get("can_view_all"))
+        allowed_ws = list(scope.get("allowed_workshops") or [])
+
+        ws_q = db.query(BaseWorkshop).filter(BaseWorkshop.is_active == True)
+        if not can_view_all:
+            if allowed_ws:
+                ws_q = ws_q.filter(BaseWorkshop.workshop_code.in_(allowed_ws))
+            else:
+                ws_q = ws_q.filter(False)
+        workshops = ws_q.order_by(BaseWorkshop.workshop_code.asc()).all()
+
         bu_set = set()
         ws_list = []
         for w in workshops:
@@ -872,11 +1399,24 @@ def get_executive_report_options():
                 "business_units": bus,
                 "cost_centers": [c.strip() for c in (w.cost_centers or "").split(",") if c.strip()],
             })
-        for (pd,) in db.query(BaseEmployee.prod_dept_name).distinct().all():
-            if pd and str(pd).strip():
-                bu_set.add(str(pd).strip())
+        if can_view_all:
+            for (pd,) in db.query(BaseEmployee.prod_dept_name).distinct().all():
+                if pd and str(pd).strip():
+                    bu_set.add(str(pd).strip())
+        elif allowed_ws:
+            for (pd,) in (
+                db.query(BaseEmployee.prod_dept_name)
+                .filter(BaseEmployee.workshop_code.in_(allowed_ws))
+                .distinct()
+                .all()
+            ):
+                if pd and str(pd).strip():
+                    bu_set.add(str(pd).strip())
 
         return jsonify({
+            "can_view_all": can_view_all,
+            "role": scope.get("role", ""),
+            "default_workshop": ws_list[0]["workshop_code"] if (not can_view_all and len(ws_list) == 1) else "",
             "business_units": sorted(bu_set),
             "workshops": ws_list,
             "report_types": [
@@ -884,7 +1424,7 @@ def get_executive_report_options():
                 {"code": "efficiency", "name": "生产效率报表", "desc": "SAP报工工时与考勤工时对比及工时利用率"},
                 {"code": "attendance", "name": "出勤报表", "desc": "在职编制、出勤人数/率、请假与特别关注"},
                 {"code": "anomaly", "name": "异常报表", "desc": "钉钉生产异常汇报与系统预警闭环统计"},
-                {"code": "compliance", "name": "加班与资质合规", "desc": "累计加班红线、健康证与上岗证有效期"},
+                {"code": "compliance", "name": "人员资质合规", "desc": "健康证与上岗证/技能有效期合规统计"},
             ],
         })
     finally:
@@ -893,12 +1433,15 @@ def get_executive_report_options():
 
 @report_bp.route("/executive", methods=["GET"])
 def get_executive_report():
-    """统一厂长经营报表查询接口（生产/出勤/异常/合规 × 日/周/月 × 事业部/车间）"""
+    """统一经营报表查询接口（生产/效率/出勤/异常/资质合规 × 日/周/月 × 事业部/车间，严格校验登录人数据权限范围）"""
     from collections import defaultdict
     from app.models.master_data import BaseWorkshop
     from app.models.dingtalk_anomaly import BizDingtalkAnomaly
     from app.models.alert_engine import BizAlertEvent
+    from app.models.sap_sync import SapOdsOrderOperation
     from app.services.attendance_report_service import compute_attendance_and_focus_metrics
+    from app.services.aphr_service import resolve_operator_personnel_scope
+    from app.services.workshop_mapping import get_workshop_sap_work_centers
 
     report_type = (request.args.get("report_type") or "production").strip().lower()
     period = (request.args.get("period") or "day").strip().lower()
@@ -913,8 +1456,27 @@ def get_executive_report():
 
     db = SessionLocal()
     try:
+        # 0. 严格解析当前登录人权限范围（班组长仅本车间、车间经理仅下辖车间、厂长按矩阵管辖，绝不越界）
+        user = _get_current_report_user(db)
+        scope = resolve_operator_personnel_scope(db, user=user, requested_workshop=workshop_code)
+        can_view_all = bool(scope.get("can_view_all"))
+        allowed_ws_list = list(scope.get("allowed_workshops") or [])
+        allowed_ws_set = set(allowed_ws_list)
+        allowed_eids = scope.get("allowed_employee_ids")
+
+        if not can_view_all:
+            if workshop_code and workshop_code not in allowed_ws_set:
+                return jsonify({"error": f"无权查看车间【{workshop_code}】的经营报表数据"}), 403
+            if not workshop_code and len(allowed_ws_list) == 1:
+                workshop_code = allowed_ws_list[0]
+
         # 1. 解析当前筛选范围下的车间与人员集合
         ws_q = db.query(BaseWorkshop).filter(BaseWorkshop.is_active == True)
+        if not can_view_all:
+            if allowed_ws_list:
+                ws_q = ws_q.filter(BaseWorkshop.workshop_code.in_(allowed_ws_list))
+            else:
+                ws_q = ws_q.filter(False)
         if business_unit:
             ws_q = ws_q.filter(BaseWorkshop.business_units.like(f"%{business_unit}%"))
         if workshop_code:
@@ -927,6 +1489,16 @@ def get_executive_report():
             BaseEmployee.workshop_code.isnot(None),
             BaseEmployee.workshop_code != "",
         )
+        if not can_view_all:
+            if allowed_eids is not None:
+                if allowed_eids:
+                    emp_q = emp_q.filter(BaseEmployee.employee_id.in_(list(allowed_eids)))
+                else:
+                    emp_q = emp_q.filter(False)
+            elif allowed_ws_list:
+                emp_q = emp_q.filter(BaseEmployee.workshop_code.in_(allowed_ws_list))
+            else:
+                emp_q = emp_q.filter(False)
         if business_unit:
             emp_q = emp_q.filter(BaseEmployee.prod_dept_name == business_unit)
         if workshop_code:
@@ -938,42 +1510,73 @@ def get_executive_report():
             scope_parts.append(business_unit)
         if workshop_code:
             scope_parts.append(workshop_code)
+        elif not can_view_all:
+            scope_parts.append("、".join(scoped_ws_codes) if scoped_ws_codes else "无管辖车间")
         scope_label = " / ".join(scope_parts) if scope_parts else "全部事业部 · 全部正式车间"
+
+        # 汇总所选车间对应的 SAP 工作中心编码集合
+        sap_wcs = set()
+        for w in scoped_workshops:
+            for wc in get_workshop_sap_work_centers(db, w.workshop_code):
+                sap_wcs.add(wc)
+        need_ws_sap_filter = bool(workshop_code or (not can_view_all))
 
         # ================= A. 生产日报 / 周报 / 月报 =================
         if report_type == "production":
             title = f"生产{period_suffix}"
-            # 若选了车间，按车间关联的 SAP 工作中心过滤（若未配置工作中心对照则按全部/名称模糊匹配）
-            sap_wcs = set()
-            for w in scoped_workshops:
-                if w.sap_work_center_code:
-                    for tk in str(w.sap_work_center_code).split(","):
-                        if tk.strip():
-                            sap_wcs.add(tk.strip())
+            if need_ws_sap_filter and not sap_wcs:
+                orders = []
+                confs = []
+                scope_label = f"{scope_label}（暂未配置SAP工作中心映射）"
+            else:
+                ord_q = db.query(BizProductionOrder).filter(
+                    BizProductionOrder.plan_start_time >= start_dt,
+                    BizProductionOrder.plan_start_time <= end_dt,
+                )
+                conf_q = db.query(BizProductionConfirmation).filter(
+                    BizProductionConfirmation.posting_date >= start_d,
+                    BizProductionConfirmation.posting_date <= end_d,
+                    or_(BizProductionConfirmation.cancel_flag.is_(None), BizProductionConfirmation.cancel_flag != "Y"),
+                    or_(BizProductionConfirmation.reversed_flag.is_(None), BizProductionConfirmation.reversed_flag != "Y"),
+                )
+                if need_ws_sap_filter and sap_wcs:
+                    wc_order_subq = (
+                        db.query(SapOdsOrderOperation.order_no)
+                        .filter(SapOdsOrderOperation.work_center.in_(list(sap_wcs)))
+                        .distinct()
+                        .subquery()
+                    )
+                    ord_q = ord_q.filter(BizProductionOrder.order_code.in_(wc_order_subq))
+                    conf_q = conf_q.filter(BizProductionConfirmation.work_center_code.in_(list(sap_wcs)))
 
-            ord_q = db.query(BizProductionOrder).filter(
-                BizProductionOrder.plan_start_time >= start_dt,
-                BizProductionOrder.plan_start_time <= end_dt,
-            )
-            conf_q = db.query(BizProductionConfirmation).filter(
-                BizProductionConfirmation.posting_date >= start_d,
-                BizProductionConfirmation.posting_date <= end_d,
-                or_(BizProductionConfirmation.cancel_flag.is_(None), BizProductionConfirmation.cancel_flag != "Y"),
-                or_(BizProductionConfirmation.reversed_flag.is_(None), BizProductionConfirmation.reversed_flag != "Y"),
-            )
-            if workshop_code and sap_wcs:
-                wc_conds = [BizProductionOrder.work_centers.like(f"%{wc}%") for wc in sap_wcs]
-                ord_q = ord_q.filter(or_(*wc_conds))
-                conf_q = conf_q.filter(BizProductionConfirmation.work_center_code.in_(list(sap_wcs)))
-
-            orders = ord_q.order_by(BizProductionOrder.plan_start_time.desc()).limit(500).all()
-            confs = conf_q.order_by(BizProductionConfirmation.posting_date.desc(), BizProductionConfirmation.id.desc()).limit(500).all()
+                orders = ord_q.order_by(BizProductionOrder.plan_start_time.desc()).limit(500).all()
+                confs = conf_q.order_by(BizProductionConfirmation.posting_date.desc(), BizProductionConfirmation.id.desc()).limit(500).all()
 
             total_plan = round(sum(float(o.target_quantity or 0) for o in orders), 2)
-            total_good = round(sum(float(c.yield_quantity or 0) for c in confs), 2)
-            total_scrap = round(sum(float(c.scrap_quantity or 0) for c in confs), 2)
-            ach_rate = round(total_good / total_plan * 100, 1) if total_plan > 0 else 0.0
-            fpy = round(total_good / (total_good + total_scrap) * 100, 1) if (total_good + total_scrap) > 0 else 100.0
+            # 按订单末道有效报工工序统计良品，防止多工序重复累加导致达成率虚高
+            per_ord_op = {}
+            for c in confs:
+                oc = c.order_code or ""
+                opk = str(c.operation_activity or "")
+                per_ord_op.setdefault((oc, opk), [0.0, 0.0])
+                per_ord_op[(oc, opk)][0] += float(c.yield_quantity or 0)
+                per_ord_op[(oc, opk)][1] += float(c.scrap_quantity or 0)
+            ord_agg = {}
+            for (oc, opk), (yv, sv) in per_ord_op.items():
+                entry = ord_agg.get(oc)
+                if entry is None:
+                    ord_agg[oc] = {"max_op": opk, "good": yv, "scrap": sv}
+                else:
+                    entry["scrap"] += sv
+                    if (opk > entry["max_op"] and yv > 0) or (entry["good"] == 0 and yv > 0):
+                        entry["max_op"] = opk
+                        entry["good"] = yv
+            total_good = round(sum(v["good"] for v in ord_agg.values()), 2)
+            total_scrap = round(sum(v["scrap"] for v in ord_agg.values()), 2)
+            total_actual_out = round(total_good + total_scrap, 2)
+            ach_rate = round(total_actual_out / total_plan * 100, 1) if total_plan > 0 else 0.0
+            fpy = round(total_good / total_actual_out * 100, 1) if total_actual_out > 0 else 100.0
+            eff_info = _calc_workshop_efficiency_index(db, workshop_code, start_d.isoformat(), end_d.isoformat(), total_good)
 
             # 按工厂+工作中心汇总
             wc_agg = defaultdict(lambda: {"orders": set(), "good": 0.0, "scrap": 0.0, "hours": 0.0, "conf_cnt": 0})
@@ -1025,9 +1628,15 @@ def get_executive_report():
                 "kpis": [
                     {"label": "计划订单数", "value": len(orders), "unit": "单", "tone": "cyan"},
                     {"label": "报工良品数", "value": total_good, "unit": "件", "tone": "green"},
-                    {"label": "报废数量", "value": total_scrap, "unit": "件", "tone": "amber"},
-                    {"label": "直通良率 (FPY)", "value": f"{fpy}%", "unit": "", "tone": "blue"},
+                    {"label": "不良品数", "value": total_scrap, "unit": "件", "tone": "amber"},
+                    {"label": "合格率", "value": f"{fpy}%", "unit": "", "tone": "blue"},
                     {"label": "计划达成率", "value": f"{ach_rate}%", "unit": "", "tone": "purple"},
+                    {
+                        "label": "效率系数",
+                        "value": eff_info["efficiency_index"] if eff_info["efficiency_index"] is not None else "-",
+                        "unit": "",
+                        "tone": "cyan",
+                    },
                 ],
                 "summary_title": "按工厂与工作中心产出汇总",
                 "summary_columns": [
@@ -1073,22 +1682,19 @@ def get_executive_report():
                 # H / HR / 小时 / 空 默认按小时
                 return v
 
-            sap_wcs = set()
-            for w in scoped_workshops:
-                if w.sap_work_center_code:
-                    for tk in str(w.sap_work_center_code).split(","):
-                        if tk.strip():
-                            sap_wcs.add(tk.strip())
-
-            conf_q = db.query(BizProductionConfirmation).filter(
-                BizProductionConfirmation.posting_date >= start_d,
-                BizProductionConfirmation.posting_date <= end_d,
-                or_(BizProductionConfirmation.cancel_flag.is_(None), BizProductionConfirmation.cancel_flag != "Y"),
-                or_(BizProductionConfirmation.reversed_flag.is_(None), BizProductionConfirmation.reversed_flag != "Y"),
-            )
-            if workshop_code and sap_wcs:
-                conf_q = conf_q.filter(BizProductionConfirmation.work_center_code.in_(list(sap_wcs)))
-            confs = conf_q.all()
+            if need_ws_sap_filter and not sap_wcs:
+                confs = []
+                scope_label = f"{scope_label}（暂未配置SAP工作中心映射）"
+            else:
+                conf_q = db.query(BizProductionConfirmation).filter(
+                    BizProductionConfirmation.posting_date >= start_d,
+                    BizProductionConfirmation.posting_date <= end_d,
+                    or_(BizProductionConfirmation.cancel_flag.is_(None), BizProductionConfirmation.cancel_flag != "Y"),
+                    or_(BizProductionConfirmation.reversed_flag.is_(None), BizProductionConfirmation.reversed_flag != "Y"),
+                )
+                if need_ws_sap_filter and sap_wcs:
+                    conf_q = conf_q.filter(BizProductionConfirmation.work_center_code.in_(list(sap_wcs)))
+                confs = conf_q.all()
 
             eids = [e.employee_id for e in scoped_emps]
             atts = (
@@ -1351,6 +1957,16 @@ def get_executive_report():
                     BizDingtalkAnomaly.workshop_name == workshop_code,
                 ))
                 al_q = al_q.filter(BizAlertEvent.workshop_code == workshop_code)
+            elif not can_view_all:
+                if scoped_ws_codes:
+                    dt_q = dt_q.filter(or_(
+                        BizDingtalkAnomaly.mapped_workshop_code.in_(scoped_ws_codes),
+                        BizDingtalkAnomaly.workshop_name.in_(scoped_ws_codes),
+                    ))
+                    al_q = al_q.filter(BizAlertEvent.workshop_code.in_(scoped_ws_codes))
+                else:
+                    dt_q = dt_q.filter(False)
+                    al_q = al_q.filter(False)
             elif business_unit and scoped_ws_codes:
                 dt_q = dt_q.filter(or_(
                     BizDingtalkAnomaly.mapped_workshop_code.in_(scoped_ws_codes),
@@ -1456,26 +2072,20 @@ def get_executive_report():
                 "detail_rows": detail_rows[:200],
             })
 
-        # ================= D. 加班与双证合规日报 / 周报 / 月报 =================
-        title = f"加班与资质合规{period_suffix}"
+        # ================= D. 资质合规日报 / 周报 / 月报（公司无月36小时加班红线限制） =================
+        title = f"人员资质合规{period_suffix}"
         m = compute_attendance_and_focus_metrics(db, scoped_emps, end_d)
         focus_list = m["details"]["focus"]
-        ot_over = sum(1 for x in focus_list if "加班已超时" in x["risk_tags"])
-        ot_warn = sum(1 for x in focus_list if "加班即将超时" in x["risk_tags"])
         hc_bad = sum(1 for x in focus_list if "无健康证/过期" in x["risk_tags"])
         wc_bad = sum(1 for x in focus_list if "无上岗证/技能过期" in x["risk_tags"])
 
-        ws_comp = defaultdict(lambda: {"headcount": 0, "ot_over": 0, "ot_warn": 0, "hc_bad": 0, "wc_bad": 0, "focus": 0})
+        ws_comp = defaultdict(lambda: {"headcount": 0, "hc_bad": 0, "wc_bad": 0, "focus": 0})
         for e in scoped_emps:
             w = (e.workshop_code or "-").split(",")[0].strip()
             ws_comp[w]["headcount"] += 1
         for x in focus_list:
             w = (x["workshop_code"] or "-").split(",")[0].strip()
             ws_comp[w]["focus"] += 1
-            if "加班已超时" in x["risk_tags"]:
-                ws_comp[w]["ot_over"] += 1
-            if "加班即将超时" in x["risk_tags"]:
-                ws_comp[w]["ot_warn"] += 1
             if "无健康证/过期" in x["risk_tags"]:
                 ws_comp[w]["hc_bad"] += 1
             if "无上岗证/技能过期" in x["risk_tags"]:
@@ -1491,7 +2101,6 @@ def get_executive_report():
                 "name": x["name"],
                 "workshop_code": x["workshop_code"],
                 "prod_dept_name": x["prod_dept_name"],
-                "overtime_hours": x["overtime_hours"],
                 "risk_tags": "、".join(x["risk_tags"]),
                 "risk_reason": x["risk_reason"],
             }
@@ -1507,32 +2116,254 @@ def get_executive_report():
             "kpis": [
                 {"label": "评估总人数", "value": m["total_headcount"], "unit": "人", "tone": "cyan"},
                 {"label": "特别关注合计", "value": m["focus_count"], "unit": "人", "tone": "amber"},
-                {"label": "加班超限/临近", "value": f"{ot_over}/{ot_warn}", "unit": "人", "tone": "red"},
                 {"label": "健康证异常", "value": hc_bad, "unit": "人", "tone": "purple"},
                 {"label": "上岗证/技能异常", "value": wc_bad, "unit": "人", "tone": "blue"},
             ],
-            "summary_title": "分车间合规风险分布",
+            "summary_title": "分车间资质合规风险分布",
             "summary_columns": [
-                {"prop": "workshop_code", "label": "所属车间", "width": 135},
-                {"prop": "headcount", "label": "在职人数", "width": 95},
-                {"prop": "focus", "label": "特别关注", "width": 95},
-                {"prop": "ot_over", "label": "加班已超时", "width": 105},
-                {"prop": "ot_warn", "label": "加班临近", "width": 95},
-                {"prop": "hc_bad", "label": "健康证异常", "width": 105},
-                {"prop": "wc_bad", "label": "上岗证/技能异常", "width": 130},
+                {"prop": "workshop_code", "label": "所属车间", "width": 145},
+                {"prop": "headcount", "label": "在职人数", "width": 100},
+                {"prop": "focus", "label": "特别关注", "width": 100},
+                {"prop": "hc_bad", "label": "健康证异常", "width": 115},
+                {"prop": "wc_bad", "label": "上岗证/技能异常", "width": 140},
             ],
             "summary_rows": summary_rows,
-            "detail_title": f"合规风险人员明细（共 {len(detail_rows)} 人）",
+            "detail_title": f"资质合规风险人员明细（共 {len(detail_rows)} 人）",
             "detail_columns": [
                 {"prop": "employee_id", "label": "工号", "width": 110},
                 {"prop": "name", "label": "姓名", "width": 90},
                 {"prop": "workshop_code", "label": "所属车间", "width": 125},
                 {"prop": "prod_dept_name", "label": "事业部", "width": 165},
-                {"prop": "overtime_hours", "label": "本月加班(H)", "width": 105},
-                {"prop": "risk_tags", "label": "风险标签", "width": 175},
-                {"prop": "risk_reason", "label": "风险详情", "width": 260},
+                {"prop": "risk_tags", "label": "风险标签", "width": 185},
+                {"prop": "risk_reason", "label": "风险详情", "width": 280},
             ],
             "detail_rows": detail_rows,
+        })
+    finally:
+        db.close()
+
+
+@report_bp.route("/executive/attendance-daily-detail", methods=["GET"])
+def get_attendance_daily_detail():
+    """
+    出勤报表-每日打卡明细接口（默认当天，可选任意某一天查询，严格按当前登录人权限范围隔离）：
+    输出字段：工号、姓名、所属车间、日期、班次、首次打卡时间、末次打卡时间、实际出勤时长(小时)、加班时长(小时)、迟到/早退标记、异常说明。
+    """
+    from app.services.aphr_service import resolve_operator_personnel_scope, _parse_shift_window
+
+    date_str = (request.args.get("date") or "").strip()
+    business_unit = (request.args.get("business_unit") or "").strip()
+    workshop_code = (request.args.get("workshop_code") or "").strip()
+
+    try:
+        target_d = datetime.strptime(date_str[:10], "%Y-%m-%d").date() if date_str else datetime.now().date()
+    except Exception:
+        target_d = datetime.now().date()
+    target_date_str = target_d.isoformat()
+
+    db = SessionLocal()
+    try:
+        user = _get_current_report_user(db)
+        scope = resolve_operator_personnel_scope(db, user=user, requested_workshop=workshop_code)
+        can_view_all = bool(scope.get("can_view_all"))
+        allowed_ws_list = list(scope.get("allowed_workshops") or [])
+        allowed_ws_set = set(allowed_ws_list)
+        allowed_eids = scope.get("allowed_employee_ids")
+
+        if not can_view_all:
+            if workshop_code and workshop_code not in allowed_ws_set:
+                return jsonify({"error": f"无权查看车间【{workshop_code}】的每日打卡明细"}), 403
+            if not workshop_code and len(allowed_ws_list) == 1:
+                workshop_code = allowed_ws_list[0]
+
+        emp_q = db.query(BaseEmployee).filter(
+            BaseEmployee.status == "在职",
+            BaseEmployee.workshop_code.isnot(None),
+            BaseEmployee.workshop_code != "",
+        )
+        if not can_view_all:
+            if allowed_eids is not None:
+                if allowed_eids:
+                    emp_q = emp_q.filter(BaseEmployee.employee_id.in_(list(allowed_eids)))
+                else:
+                    emp_q = emp_q.filter(False)
+            elif allowed_ws_list:
+                emp_q = emp_q.filter(BaseEmployee.workshop_code.in_(allowed_ws_list))
+            else:
+                emp_q = emp_q.filter(False)
+        if business_unit:
+            emp_q = emp_q.filter(BaseEmployee.prod_dept_name == business_unit)
+        if workshop_code:
+            emp_q = emp_q.filter(BaseEmployee.workshop_code == workshop_code)
+
+        emps = emp_q.order_by(BaseEmployee.workshop_code.asc(), BaseEmployee.employee_id.asc()).all()
+        eids = [e.employee_id for e in emps]
+
+        att_map = {}
+        if eids:
+            att_rows = (
+                db.query(BizEmployeeAttendance)
+                .filter(
+                    BizEmployeeAttendance.attendance_date == target_d,
+                    BizEmployeeAttendance.employee_id.in_(eids),
+                )
+                .all()
+            )
+            for a in att_rows:
+                att_map[a.employee_id] = a
+
+        leave_kw = ("请假", "病假", "事假", "年假", "调休", "婚假", "产假", "陪产假", "丧假")
+
+        def _fmt_hhmm(dt_val, base_d):
+            if not dt_val:
+                return "-"
+            if isinstance(dt_val, datetime):
+                prefix = "次日 " if dt_val.date() > base_d else ""
+                return f"{prefix}{dt_val.strftime('%H:%M')}"
+            s = str(dt_val)
+            return s[11:16] if len(s) >= 16 else s
+
+        rows = []
+        cnt_attended = 0
+        cnt_normal = 0
+        cnt_late_early = 0
+        cnt_leave = 0
+        cnt_unpunched = 0
+
+        for e in emps:
+            att = att_map.get(e.employee_id)
+            if not att:
+                cnt_unpunched += 1
+                rows.append({
+                    "employee_id": e.employee_id,
+                    "name": e.name or e.employee_id,
+                    "workshop_code": e.workshop_code or "-",
+                    "attendance_date": target_date_str,
+                    "shift_code": "-",
+                    "first_punch": "-",
+                    "last_punch": "-",
+                    "actual_attendance_hours": 0.0,
+                    "overtime_hours": 0.0,
+                    "late_early_flag": "未打卡",
+                    "anomaly_remark": "当日无打卡记录",
+                })
+                continue
+
+            pin = att.actual_punch_in
+            pout = att.actual_punch_out
+            combined_st = f"{att.attendance_type or ''} {att.attendance_status or ''}"
+            is_leave = any(k in combined_st for k in leave_kw)
+            shift_label, shift_start_dt, shift_end_dt = _parse_shift_window(
+                att.shift_code or "", target_date_str, pin if isinstance(pin, datetime) else None
+            )
+
+            # 计算实际出勤时长（小时）：工作日扣除 1.25H 吃饭时间，周末/国假按实际在岗时长；单边打卡记 0
+            actual_att_h = 0.0
+            if isinstance(pin, datetime) and isinstance(pout, datetime) and pout > pin:
+                raw_h = (pout - pin).total_seconds() / 3600.0
+                if att.is_holiday:
+                    actual_att_h = round(raw_h, 2)
+                else:
+                    actual_att_h = round(max(0.0, raw_h - 1.25), 2)
+
+            ot_h = round(float(att.calculated_overtime or 0.0), 2)
+
+            if is_leave:
+                cnt_leave += 1
+                flag = "请假"
+                remark = (att.attendance_type or att.attendance_status or "请假").strip()
+            elif not pin and not pout:
+                cnt_unpunched += 1
+                flag = "未打卡"
+                remark = "当日无打卡记录"
+            else:
+                cnt_attended += 1
+                reasons = []
+                is_late = False
+                is_early = False
+                if isinstance(pin, datetime) and shift_start_dt and pin > shift_start_dt:
+                    is_late = True
+                    late_min = int((pin - shift_start_dt).total_seconds() // 60)
+                    if late_min > 0:
+                        reasons.append(f"迟到{late_min}分钟")
+                    else:
+                        reasons.append("上班迟到")
+                if isinstance(pout, datetime) and shift_end_dt and pout < shift_end_dt:
+                    is_early = True
+                    early_min = int((shift_end_dt - pout).total_seconds() // 60)
+                    if early_min > 0:
+                        reasons.append(f"早退{early_min}分钟")
+                    else:
+                        reasons.append("下班早退")
+
+                if is_late and is_early:
+                    flag = "迟到/早退"
+                    cnt_late_early += 1
+                elif is_late:
+                    flag = "迟到"
+                    cnt_late_early += 1
+                elif is_early:
+                    flag = "早退"
+                    cnt_late_early += 1
+                else:
+                    flag = "正常"
+                    cnt_normal += 1
+
+                if pin and not pout:
+                    reasons.append("缺下班卡" if target_d < datetime.now().date() else "待下班打卡")
+                elif pout and not pin:
+                    reasons.append("缺上班卡")
+
+                remark = "；".join(reasons) if reasons else "无"
+
+            rows.append({
+                "employee_id": e.employee_id,
+                "name": e.name or e.employee_id,
+                "workshop_code": e.workshop_code or "-",
+                "attendance_date": target_date_str,
+                "shift_code": att.shift_code or shift_label or "-",
+                "first_punch": _fmt_hhmm(pin, target_d),
+                "last_punch": _fmt_hhmm(pout, target_d),
+                "actual_attendance_hours": actual_att_h,
+                "overtime_hours": ot_h,
+                "late_early_flag": flag,
+                "anomaly_remark": remark,
+            })
+
+        scope_parts = []
+        if business_unit:
+            scope_parts.append(business_unit)
+        if workshop_code:
+            scope_parts.append(workshop_code)
+        elif not can_view_all:
+            scope_parts.append("、".join(allowed_ws_list) if allowed_ws_list else "无管辖车间")
+        scope_label = " / ".join(scope_parts) if scope_parts else "全部事业部 · 全部正式车间"
+
+        return jsonify({
+            "date": target_date_str,
+            "scope_label": scope_label,
+            "summary": {
+                "total": len(emps),
+                "attended": cnt_attended,
+                "normal": cnt_normal,
+                "late_early": cnt_late_early,
+                "leave": cnt_leave,
+                "unpunched": cnt_unpunched,
+            },
+            "columns": [
+                {"prop": "employee_id", "label": "工号", "width": 105},
+                {"prop": "name", "label": "姓名", "width": 85},
+                {"prop": "workshop_code", "label": "所属车间", "width": 115},
+                {"prop": "attendance_date", "label": "日期", "width": 105},
+                {"prop": "shift_code", "label": "班次", "width": 120},
+                {"prop": "first_punch", "label": "首次打卡时间", "width": 110},
+                {"prop": "last_punch", "label": "末次打卡时间", "width": 110},
+                {"prop": "actual_attendance_hours", "label": "实际出勤时长(小时)", "width": 140},
+                {"prop": "overtime_hours", "label": "加班时长(小时)", "width": 120},
+                {"prop": "late_early_flag", "label": "迟到/早退标记", "width": 115},
+                {"prop": "anomaly_remark", "label": "异常说明", "width": 175},
+            ],
+            "rows": rows,
         })
     finally:
         db.close()

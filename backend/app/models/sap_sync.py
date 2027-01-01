@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, BigInteger, String, TIMESTAMP, DATETIME, Float, Text, JSON, Index, text
+from sqlalchemy import Column, Integer, BigInteger, String, TIMESTAMP, DATETIME, Float, Numeric, Text, JSON, Index, text
 from app.core.database import Base
 
 
@@ -310,3 +310,39 @@ class SapSyncLog(Base):
     error_message = Column(Text, comment="异常错误信息")
     started_at = Column(DATETIME, nullable=False, comment="任务开始时间")
     finished_at = Column(DATETIME, comment="任务结束时间")
+
+
+class SapOdsMaterialInventory(Base):
+    """SAP物料库存快照表（来源：10.70.242.118 sap_inventory.ods_sap_sernum_inventory_gm，每日同步）"""
+    __tablename__ = "sap_ods_material_inventory"
+    __table_args__ = (
+        Index("idx_sap_inv_factory_mat", "factory_no", "material_code"),
+        Index("idx_sap_inv_ws", "workshop_code"),
+        Index("idx_sap_inv_loc", "inventory_location"),
+        Index("idx_sap_inv_batch", "batch_no"),
+        Index("idx_sap_inv_expiry", "expiry_date"),
+        Index("idx_sap_inv_snapshot", "snapshot_date"),
+        {"comment": "SAP物料库存明细快照表（按工厂+库位+物料+批号+库存类型汇总）"},
+    )
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True, comment="自增主键")
+    snapshot_date = Column(String(20), nullable=False, comment="库存快照日期（YYYY-MM-DD）")
+    factory_no = Column(String(20), nullable=False, comment="工厂编码")
+    material_code = Column(String(64), nullable=False, comment="物料编码")
+    material_desc = Column(String(255), comment="物料描述")
+    workshop_code = Column(String(64), comment="归属车间（关联base_material）")
+    inventory_location = Column(String(32), comment="库存地点编码")
+    inventory_location_name = Column(String(128), comment="库位名称")
+    batch_no = Column(String(64), comment="批次号")
+    inventory_type = Column(String(64), comment="库存类型")
+    quantity = Column(Numeric(14, 3), default=0, comment="库存数量")
+    unit = Column(String(20), default="PC", comment="计量单位")
+    expiry_date = Column(String(20), comment="失效日期")
+    first_receipt_date = Column(String(20), comment="首次入库日期")
+    manufacture_date = Column(String(20), comment="生产日期")
+    synced_at = Column(
+        TIMESTAMP,
+        server_default=text("CURRENT_TIMESTAMP"),
+        onupdate=text("CURRENT_TIMESTAMP"),
+        comment="同步时间",
+    )

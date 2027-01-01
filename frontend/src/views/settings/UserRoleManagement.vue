@@ -255,8 +255,22 @@
             />
           </el-select>
         </el-form-item>
+        <el-form-item v-if="userForm.role === 'PLANT_DIRECTOR'" label="管辖事业部">
+          <el-select
+            v-model="userForm.managed_business_units"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            placeholder="留空默认查看全部事业部；可多选绑定特定事业部"
+            style="width: 100%"
+          >
+            <el-option label="球囊导管事业部" value="球囊导管事业部" />
+            <el-option label="百通" value="百通" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="管辖车间">
-          <el-input v-model="userForm.workshop_code" placeholder="如 中包车间 / 全厂事业部" />
+          <el-input v-model="userForm.workshop_code" placeholder="如 中包装车间 / 全厂事业部" />
         </el-form-item>
         <el-form-item label="所属部门">
           <el-input v-model="userForm.department_name" />
@@ -630,6 +644,7 @@ const userForm = reactive<any>({
   employee_id: '',
   role: 'TEAM_LEADER',
   workshop_code: '',
+  managed_business_units: [] as string[],
   department_name: '',
   can_login: true,
   role_locked: true,
@@ -645,6 +660,7 @@ const openCreateUserDialog = () => {
     employee_id: '',
     role: 'EXECUTIVE_VIEWER',
     workshop_code: '',
+    managed_business_units: [],
     department_name: '',
     can_login: true,
     role_locked: true,
@@ -655,6 +671,10 @@ const openCreateUserDialog = () => {
 
 const openEditUserDialog = (row: any) => {
   userDialogMode.value = 'edit'
+  const mbuList = String(row.managed_business_units || '')
+    .split(',')
+    .map((s: string) => s.trim())
+    .filter(Boolean)
   Object.assign(userForm, {
     id: row.id,
     username: row.username,
@@ -662,6 +682,7 @@ const openEditUserDialog = (row: any) => {
     employee_id: row.employee_id,
     role: row.role,
     workshop_code: row.workshop_code || '',
+    managed_business_units: mbuList,
     department_name: row.department_name || '',
     can_login: row.can_login,
     role_locked: row.role_locked,
@@ -685,6 +706,7 @@ const submitUserForm = async () => {
         name: userForm.name,
         role: userForm.role,
         workshop_code: userForm.workshop_code,
+        managed_business_units: userForm.managed_business_units,
         department_name: userForm.department_name,
         can_login: userForm.can_login,
         role_locked: userForm.role_locked,

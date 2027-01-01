@@ -168,17 +168,51 @@ class BizEmployeeAttendance(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     attendance_date = Column(DATE, nullable=False) # 工作日期
     employee_id = Column(String(50), nullable=False) # 工号
-    shift_code = Column(String(50)) # 排班
+    shift_code = Column(String(100)) # 排班（优先盖雅权威排班）
     is_holiday = Column(Boolean, default=False)
-    actual_punch_in = Column(DATETIME) # 签到时间
-    actual_punch_out = Column(DATETIME) # 签退时间
-    actual_work_hours = Column(DECIMAL(10, 2), default=0) # 实际工时 (盖雅)
+    actual_punch_in = Column(DATETIME) # 签到时间（APHR打卡同步）
+    actual_punch_out = Column(DATETIME) # 签退时间（APHR打卡同步）
+    actual_work_hours = Column(DECIMAL(10, 2), default=0) # 实际打卡工时（APHR）
     calculated_overtime = Column(DECIMAL(10, 2), default=0) # 核算加班工时
-    attendance_type = Column(String(50)) # 出勤类型 (如：正常/请假/外出/出差)
+    attendance_type = Column(String(50)) # 出勤类型（正常/请假/出差/休息等）
     attendance_status = Column(String(50)) # 状态
+    gaia_org_name = Column(String(150)) # 盖雅组织名称
+    gaia_shift_name = Column(String(100)) # 盖雅原始排班班次名称
+    gaia_leave_hours = Column(DECIMAL(10, 2), default=0) # 盖雅请假折算小时数
+    gaia_overtime_hours = Column(DECIMAL(10, 2), default=0) # 盖雅加班单合计小时数
+    gaia_overtime_status = Column(String(32)) # 盖雅加班单状态（审批中/完成）
+    leaves_json = Column(JSON) # 盖雅请假单明细列表
+    trips_json = Column(JSON) # 盖雅出差/外出单明细列表
+    overtimes_json = Column(JSON) # 盖雅加班单明细列表
+    gaia_sync_time = Column(DATETIME) # 盖雅明细同步时间
     sync_time = Column(DATETIME) # 同步时间
     external_source = Column(String(50), default='GaiaWorks') # 数据来源
     created_at = Column(TIMESTAMP, server_default=text("CURRENT_TIMESTAMP"))
+
+
+class BizGaiaOvertimeSubmission(Base):
+    """盖雅批量加班提交记录表（关联 POST /api/Microport/overtime/submit 审批流程号 FormNo）"""
+    __tablename__ = 'biz_gaia_overtime_submission'
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    batch_no = Column(String(40), nullable=False, index=True, comment='本地提交批次号')
+    company_code = Column(String(32), nullable=False, default='1000', comment='盖雅公司代码')
+    employee_id = Column(String(50), nullable=False, index=True, comment='员工工号 EmpId')
+    employee_name = Column(String(100), comment='员工姓名')
+    workshop_code = Column(String(100), index=True, comment='所属车间')
+    ot_date = Column(DATE, nullable=False, index=True, comment='排班日期 OTDate')
+    ot_actual_date = Column(DATE, nullable=False, comment='实际加班日期 OTActualDate')
+    start_time = Column(String(16), nullable=False, comment='开始时间 HH:mm')
+    end_time = Column(String(16), nullable=False, comment='结束时间 HH:mm')
+    planned_hours = Column(DECIMAL(10, 2), default=0, comment='申报加班时长(小时)')
+    remark = Column(String(255), comment='加班说明')
+    submit_status = Column(String(20), nullable=False, default='PENDING', index=True, comment='SUCCESS/FAIL')
+    gaia_form_no = Column(String(64), index=True, comment='盖雅流程单号 FormNo')
+    gaia_form_title = Column(String(255), comment='盖雅流程标题 FormTitle')
+    gaia_total_hours = Column(String(32), comment='盖雅返回该员工合并总时数 TotalHours')
+    gaia_date_range = Column(String(64), comment='盖雅返回日期范围 DateRange')
+    error_message = Column(String(500), comment='失败原因 ErrorMessage')
+    submitted_by = Column(String(100), comment='提交操作人')
+    submitted_at = Column(DATETIME, nullable=False, index=True, comment='提交时间')
 
 
 class BizEmployeeDailyGrade(Base):
@@ -190,6 +224,59 @@ class BizEmployeeDailyGrade(Base):
     remark = Column(String(255))
     graded_by = Column(String(50))
     created_at = Column(TIMESTAMP, server_default=text("CURRENT_TIMESTAMP"))
+
+
+class BizGradingMonthlyBatch(Base):
+    """月度考评汇总提交单（按月 + 车间提交，按车间管理矩阵三级审批线流转）"""
+    __tablename__ = 'biz_grading_monthly_batch'
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    grade_month = Column(String(16), nullable=False, index=True)              # YYYY-MM
+    workshop_code = Column(String(64), nullable=False, index=True)            # 所属正式车间
+    submitted_by = Column(String(50), nullable=False)                         # 提交人工号/账号
+    submitted_by_name = Column(String(100))                                   # 提交人姓名
+    submitted_at = Column(DATETIME, nullable=False)
+    status = Column(String(24), nullable=False, default='PENDING', index=True)  # PENDING / APPROVED / REJECTED
+    current_step = Column(Integer, default=1)                                 # 当前待审节点序号（1..N）
+    current_approver_id = Column(String(50), index=True)                      # 当前待审人工号
+    current_approver_name = Column(String(100))                               # 当前待审人姓名
+    current_approver_level = Column(String(32))                               # SUPERVISOR / MANAGER / DEPT_HEAD
+    approval_chain_json = Column(JSON)                                        # 解析后的审批链快照
+    employee_count = Column(Integer, default=0)
+    avg_score = Column(DECIMAL(10, 2), default=80)
+    reject_reason = Column(String(500))
+    aphr_sync_status = Column(String(32), default='PENDING_SYNC')             # PENDING_SYNC / SYNCED（预留后期回写APHR）
+    approved_at = Column(DATETIME, nullable=True)
+    updated_at = Column(TIMESTAMP, server_default=text("CURRENT_TIMESTAMP"), onupdate=text("CURRENT_TIMESTAMP"))
+
+
+class BizGradingMonthlyItem(Base):
+    """月度考评汇总单明细快照（每员工一条，后期供审批查看及回写APHR）"""
+    __tablename__ = 'biz_grading_monthly_item'
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    batch_id = Column(Integer, nullable=False, index=True)
+    grade_month = Column(String(16), nullable=False, index=True)
+    workshop_code = Column(String(64), nullable=False)
+    employee_id = Column(String(50), nullable=False, index=True)
+    employee_name = Column(String(100), nullable=False)
+    base_score = Column(Integer, default=80)
+    total_delta = Column(Integer, default=0)
+    monthly_score = Column(Integer, default=80)
+    remark_count = Column(Integer, default=0)
+    detail_json = Column(JSON)                                                # 当月加减分日期、分值与说明摘要
+
+
+class BizGradingApprovalLog(Base):
+    """月度考评审批节点流转日志"""
+    __tablename__ = 'biz_grading_approval_log'
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    batch_id = Column(Integer, nullable=False, index=True)
+    step_no = Column(Integer, default=1)
+    approver_level = Column(String(32))
+    approver_id = Column(String(50))
+    approver_name = Column(String(100))
+    action = Column(String(24), nullable=False)                               # SUBMIT / APPROVE / REJECT
+    comment = Column(String(500))
+    acted_at = Column(DATETIME, nullable=False)
 
 
 class BizEquipment(Base):

@@ -145,8 +145,17 @@ def _get_team_employees(db, workshop_code: str, team_code: str, employee_id: str
     return []
 
 
-def _calc_production_stats(db, target_date: date, month_mode: bool = False):
-    """严格汇总真实生产计划产量、报工良品、报废、达成率与FPY直通良率（无数据时返回 0 / None，不造假兜底）"""
+def _calc_production_stats(db, target_date: date, month_mode: bool = False, workshop_code: str = ''):
+    """
+    严格汇总真实生产计划产量、报工良品、报废、达成率与FPY直通良率（无数据时返回 0 / None，不造假兜底）。
+    口径与生产报表完全一致：
+    - 多工序订单的“报工良品”取该订单末道有有效报工工序的累计良品，避免多道工序重复累加导致达成率虚高（如 >100%）；
+    - “报工废品”汇总该订单全部工序的有效报废之和；
+    - 当传入 workshop_code 且该车间已配置 SAP 工作中心映射时，自动按该车间对应的 SAP 工作中心过滤订单。
+    """
+    from app.models.sap_sync import SapOdsOrderOperation
+    from app.services.workshop_mapping import resolve_workshop_order_filter
+
     if month_mode:
         start_dt = datetime.combine(target_date.replace(day=1), datetime.min.time())
         end_dt = datetime.combine(target_date, datetime.max.time())
@@ -154,47 +163,118 @@ def _calc_production_stats(db, target_date: date, month_mode: bool = False):
         start_dt = datetime.combine(target_date, datetime.min.time())
         end_dt = datetime.combine(target_date, datetime.max.time())
 
-    orders = db.query(BizProductionOrder).filter(
+    order_q = db.query(BizProductionOrder).filter(
         BizProductionOrder.plan_start_time >= start_dt,
         BizProductionOrder.plan_start_time <= end_dt
-    ).all()
+    )
 
-    total_target = sum(int(o.target_quantity or 0) for o in orders)
+    scope_mode = "plant"
+    mapped_wcs = []
+    if workshop_code:
+        f_mode, f_mats, mapped_wcs = resolve_workshop_order_filter(db, workshop_code)
+        if f_mode == "material":
+            order_q = order_q.filter(BizProductionOrder.material_code.in_(f_mats))
+            scope_mode = "workshop"
+        elif f_mode == "work_center":
+            wc_order_subq = (
+                db.query(SapOdsOrderOperation.order_no)
+                .filter(SapOdsOrderOperation.work_center.in_(mapped_wcs))
+                .distinct()
+                .subquery()
+            )
+            order_q = order_q.filter(BizProductionOrder.order_code.in_(wc_order_subq))
+            scope_mode = "workshop"
+        else:
+            scope_mode = "plant_fallback"
+
+    orders = order_q.all()
+    total_target = sum(float(o.target_quantity or 0) for o in orders)
     order_codes = [o.order_code for o in orders]
 
+    total_yield = 0.0
+    total_scrap = 0.0
     if order_codes:
-        agg_row = db.query(
-            func.coalesce(func.sum(BizProductionConfirmation.yield_quantity), 0),
-            func.coalesce(func.sum(BizProductionConfirmation.scrap_quantity), 0),
-        ).filter(
-            BizProductionConfirmation.order_code.in_(order_codes),
-            BizProductionConfirmation.reversed_flag == 'N',
-            BizProductionConfirmation.cancel_flag == 'N',
-        ).first()
-    else:
-        agg_row = db.query(
-            func.coalesce(func.sum(BizProductionConfirmation.yield_quantity), 0),
-            func.coalesce(func.sum(BizProductionConfirmation.scrap_quantity), 0),
-        ).filter(
-            BizProductionConfirmation.exec_datetime >= start_dt,
-            BizProductionConfirmation.exec_datetime <= end_dt,
-            BizProductionConfirmation.reversed_flag == 'N',
-            BizProductionConfirmation.cancel_flag == 'N',
-        ).first()
+        # 按 (order_code, operation_activity) 聚合有效报工，每单取末道有报工工序的良品，防止多工序重复累加
+        per_op_rows = (
+            db.query(
+                BizProductionConfirmation.order_code,
+                BizProductionConfirmation.operation_activity,
+                func.coalesce(func.sum(BizProductionConfirmation.yield_quantity), 0).label("y_sum"),
+                func.coalesce(func.sum(BizProductionConfirmation.scrap_quantity), 0).label("s_sum"),
+            )
+            .filter(
+                BizProductionConfirmation.order_code.in_(order_codes),
+                BizProductionConfirmation.reversed_flag == 'N',
+                BizProductionConfirmation.cancel_flag == 'N',
+            )
+            .group_by(BizProductionConfirmation.order_code, BizProductionConfirmation.operation_activity)
+            .all()
+        )
+        order_agg = {}
+        for r in per_op_rows:
+            oc = r.order_code
+            op_key = str(r.operation_activity or "")
+            yv = float(r.y_sum or 0)
+            sv = float(r.s_sum or 0)
+            entry = order_agg.get(oc)
+            if entry is None:
+                order_agg[oc] = {"max_op": op_key, "completed": yv, "scrap": sv}
+            else:
+                entry["scrap"] += sv
+                if (op_key > entry["max_op"] and yv > 0) or (entry["completed"] == 0 and yv > 0):
+                    entry["max_op"] = op_key
+                    entry["completed"] = yv
 
-    total_yield = float(agg_row[0] or 0) if agg_row else 0.0
-    total_scrap = float(agg_row[1] or 0) if agg_row else 0.0
+        total_yield = sum(v["completed"] for v in order_agg.values())
+        total_scrap = sum(v["scrap"] for v in order_agg.values())
+    elif scope_mode != "workshop":
+        per_op_rows = (
+            db.query(
+                BizProductionConfirmation.order_code,
+                BizProductionConfirmation.operation_activity,
+                func.coalesce(func.sum(BizProductionConfirmation.yield_quantity), 0).label("y_sum"),
+                func.coalesce(func.sum(BizProductionConfirmation.scrap_quantity), 0).label("s_sum"),
+            )
+            .filter(
+                BizProductionConfirmation.exec_datetime >= start_dt,
+                BizProductionConfirmation.exec_datetime <= end_dt,
+                BizProductionConfirmation.reversed_flag == 'N',
+                BizProductionConfirmation.cancel_flag == 'N',
+            )
+            .group_by(BizProductionConfirmation.order_code, BizProductionConfirmation.operation_activity)
+            .all()
+        )
+        order_agg = {}
+        for r in per_op_rows:
+            oc = r.order_code
+            op_key = str(r.operation_activity or "")
+            yv = float(r.y_sum or 0)
+            sv = float(r.s_sum or 0)
+            entry = order_agg.get(oc)
+            if entry is None:
+                order_agg[oc] = {"max_op": op_key, "completed": yv, "scrap": sv}
+            else:
+                entry["scrap"] += sv
+                if (op_key > entry["max_op"] and yv > 0) or (entry["completed"] == 0 and yv > 0):
+                    entry["max_op"] = op_key
+                    entry["completed"] = yv
+
+        total_yield = sum(v["completed"] for v in order_agg.values())
+        total_scrap = sum(v["scrap"] for v in order_agg.values())
 
     defect_q = db.query(BizProcessDefectLog).filter(
         BizProcessDefectLog.record_date >= start_dt.date(),
         BizProcessDefectLog.record_date <= end_dt.date(),
     )
+    if workshop_code and scope_mode == "workshop":
+        defect_q = defect_q.filter(BizProcessDefectLog.workshop_code == workshop_code)
     manual_defect_qty = sum(int(d.defect_qty or 0) for d in defect_q.all())
 
     effective_scrap = total_scrap + manual_defect_qty
     total_output = total_yield + effective_scrap
     fpy = round((total_yield / total_output * 100), 2) if total_output > 0 else None
-    achievement_rate = round((total_yield / total_target * 100), 1) if total_target > 0 else None
+    # 计划达成率 = 实际产出(良品+不良) / 计划产量 × 100%
+    achievement_rate = round((total_output / total_target * 100), 1) if total_target > 0 else None
 
     # 仅统计该时间范围关联的工单状态
     if order_codes:
@@ -214,15 +294,17 @@ def _calc_production_stats(db, target_date: date, month_mode: bool = False):
 
     return {
         "order_count": len(orders),
-        "total_target": total_target,
-        "total_yield": int(total_yield),
-        "total_scrap": int(effective_scrap),
+        "total_target": int(round(total_target)),
+        "total_yield": int(round(total_yield)),
+        "total_scrap": int(round(effective_scrap)),
         "fpy": fpy,
         "target_fpy": DEFAULT_TARGET_FPY,
         "achievement_rate": achievement_rate,
         "pending_wo_count": pending_wos,
         "assigned_wo_count": assigned_wos,
         "main_material": main_material,
+        "scope_mode": scope_mode,
+        "mapped_work_centers": mapped_wcs,
     }
 
 
@@ -261,23 +343,35 @@ def get_team_leader_cockpit():
         if (not workshop_code or workshop_code == '全厂事业部' or workshop_code == '中包车间') and real_ws_names:
             workshop_code = real_ws_names[0]
 
-        # 可选班组：优先取该车间 BaseTeam，否则按该车间在职员工的真实直属上级自动分组
+        # 可选直接组长/班组：优先读取正式车间管理矩阵 BaseWorkshopManager(DIRECT_LEADER)，严禁再按 APHR HR 直属上级分组
+        from app.models.master_data import BaseWorkshopManager
         ws_emps = _get_workshop_employees(db, workshop_code) if workshop_code else []
         available_teams = []
+        matrix_leaders = (
+            db.query(BaseWorkshopManager)
+            .filter(
+                BaseWorkshopManager.workshop_code == workshop_code,
+                BaseWorkshopManager.manage_level == 'DIRECT_LEADER',
+            )
+            .order_by(BaseWorkshopManager.id.asc())
+            .all()
+            if workshop_code else []
+        )
         db_teams = db.query(BaseTeam).filter_by(workshop_code=workshop_code).all() if workshop_code else []
-        if db_teams:
+        if matrix_leaders:
+            for ml in matrix_leaders:
+                available_teams.append({
+                    "team_code": f"MGR:{ml.employee_id}",
+                    "team_name": f"{ml.employee_name} · 直接组长 ({len(ws_emps)}人)"
+                })
+        elif db_teams:
             for t in db_teams:
                 available_teams.append({"team_code": t.team_code, "team_name": t.team_name})
-        else:
-            mgr_groups = defaultdict(list)
-            for e in ws_emps:
-                if e.direct_manager_id and e.direct_manager_name:
-                    mgr_groups[(e.direct_manager_id, e.direct_manager_name)].append(e)
-            for (mid, mname), lst in sorted(mgr_groups.items(), key=lambda x: -len(x[1])):
-                available_teams.append({
-                    "team_code": f"MGR:{mid}",
-                    "team_name": f"{mname}班组 ({len(lst)}人)"
-                })
+        elif workshop_code:
+            available_teams.append({
+                "team_code": f"WS:{workshop_code}",
+                "team_name": f"{workshop_code} ({len(ws_emps)}人)"
+            })
 
         if team_code == 'ZB_TEAM_1' or (team_code and available_teams and not any(t["team_code"] == team_code for t in available_teams)):
             team_code = available_teams[0]["team_code"] if available_teams else ''
@@ -288,12 +382,9 @@ def get_team_leader_cockpit():
 
         managed_teams = available_teams
 
-        # 1. 班组真实在职人员、出勤、加班与考评分析
+        # 1. 班组真实在职人员、出勤与考评分析
         members = _get_team_employees(db, workshop_code, team_code, employee_id=employee_id)
         member_ids = [m.employee_id for m in members]
-
-        max_ot_cfg = db.query(SysConfig).filter_by(config_key='MAX_OVERTIME_HOURS_PER_MONTH').first()
-        max_ot = float(max_ot_cfg.config_value) if max_ot_cfg else 36.0
 
         ot_map = {}
         today_atts = []
@@ -339,13 +430,12 @@ def get_team_leader_cockpit():
         special_focus_count = sum(
             1 for m in members
             if (m.health_cert_status != '有效' or m.work_cert_status != '有效'
-                or ot_map.get(m.employee_id, 0) >= max_ot * 0.8
                 or emp_neg_counts.get(m.employee_id, 0) > 0)
         )
-        ot_warn_count = sum(1 for eid in member_ids if ot_map.get(eid, 0) >= max_ot * 0.8)
+        ot_warn_count = 0
 
-        # 2. 当日生产与良率数据（严格按真实当天查询，无数据则返回 0 / None）
-        prod_stats = _calc_production_stats(db, target_date, month_mode=False)
+        # 2. 当日生产与良率数据（严格按真实当天查询，支持按车间SAP工作中心映射筛选）
+        prod_stats = _calc_production_stats(db, target_date, month_mode=False, workshop_code=workshop_code)
 
         # 3. 工位矩阵（严格按真实车间查询，不兜底 ZB_TEAM_1）
         stations = []
@@ -384,22 +474,18 @@ def get_team_leader_cockpit():
                 ot_h = round(ot_map.get(m.employee_id, 0), 1)
                 neg_c = emp_neg_counts.get(m.employee_id, 0)
                 cert_issue = (m.health_cert_status != '有效' or m.work_cert_status != '有效')
-                total_anom = neg_c + (1 if ot_h >= max_ot * 0.8 else 0) + (1 if cert_issue else 0)
+                total_anom = neg_c + (1 if cert_issue else 0)
                 monthly_score = 80 + emp_grade_deltas.get(m.employee_id, 0)
 
                 reasons = []
                 if cert_issue:
                     reasons.append(f"资质提示(健康证:{m.health_cert_status or '无健康证'}, 上岗证:{m.work_cert_status or '无上岗证'})")
-                if ot_h >= max_ot * 0.8:
-                    reasons.append(f"当月累计加班 {ot_h}H 临近{int(max_ot)}H上限")
                 if neg_c > 0:
                     reasons.append(f"本月日考评出现 {neg_c} 次扣分")
                 if not reasons:
                     reasons.append("双证有效，当月无异常记录")
 
                 metric_label = f"考评{monthly_score}分" if grades else ("双证待完善" if cert_issue else "资质有效")
-                if ot_h >= max_ot * 0.8:
-                    metric_label = f"加班{ot_h}H"
 
                 anomalies.append({
                     "rank": idx,
@@ -463,31 +549,37 @@ def get_team_leader_cockpit():
                 "recorded_by": d.recorded_by or '-'
             })
 
-        # 6. 产线对应成员表（真实班组上级/部门负责人 + 班组骨干，不写死测试工号）
+        # 6. 产线对应成员表（优先正式车间管理矩阵的组长/主管/经理/部门负责人 + 车间作业员，绝不带入 APHR 非生产 HR 上级）
         line_members = []
         seen_lm = set()
-        # 加入真实直属上级和部门负责人
-        lead_ids = []
-        for m in members:
-            if m.direct_manager_id and m.direct_manager_id not in lead_ids:
-                lead_ids.append(m.direct_manager_id)
-            if m.department_head_id and m.department_head_id not in lead_ids:
-                lead_ids.append(m.department_head_id)
-            if len(lead_ids) >= 3:
-                break
-        if lead_ids:
-            lead_emps = db.query(BaseEmployee).filter(BaseEmployee.employee_id.in_(lead_ids)).all()
-            for s in lead_emps:
-                seen_lm.add(s.employee_id)
-                line_members.append({
-                    "department": s.prod_dept_name or s.department_name or workshop_code,
-                    "role": s.prod_position or s.position or '负责人',
-                    "name": s.name,
-                    "employee_id": s.employee_id,
-                    "contact": s.employee_id,
-                    "status_label": "上级/负责人",
-                    "online": True
-                })
+        level_order = {'DIRECT_LEADER': 0, 'SUPERVISOR': 1, 'MANAGER': 2, 'DEPT_HEAD': 3}
+        level_label = {'DIRECT_LEADER': '直接组长', 'SUPERVISOR': '直属主管', 'MANAGER': '直属经理', 'DEPT_HEAD': '部门负责人'}
+        ws_mgr_rows = (
+            db.query(BaseWorkshopManager)
+            .filter(BaseWorkshopManager.workshop_code == workshop_code)
+            .all()
+            if workshop_code else []
+        )
+        ws_mgr_rows.sort(key=lambda r: (level_order.get(r.manage_level, 9), r.id))
+        mgr_ids = [r.employee_id for r in ws_mgr_rows if r.employee_id]
+        mgr_emp_map = {
+            e.employee_id: e
+            for e in (db.query(BaseEmployee).filter(BaseEmployee.employee_id.in_(mgr_ids)).all() if mgr_ids else [])
+        }
+        for mr in ws_mgr_rows:
+            if not mr.employee_id or mr.employee_id in seen_lm:
+                continue
+            seen_lm.add(mr.employee_id)
+            emp_obj = mgr_emp_map.get(mr.employee_id)
+            line_members.append({
+                "department": (emp_obj.prod_dept_name or emp_obj.department_name) if emp_obj else workshop_code,
+                "role": level_label.get(mr.manage_level, '负责人'),
+                "name": mr.employee_name or (emp_obj.name if emp_obj else mr.employee_id),
+                "employee_id": mr.employee_id,
+                "contact": mr.employee_id,
+                "status_label": "上级/负责人",
+                "online": True
+            })
         for m in members[:8]:
             if m.employee_id in seen_lm:
                 continue
@@ -555,7 +647,7 @@ def get_team_leader_cockpit():
                 "update_time": now_str,
                 "items": [
                     f"本班组在职编制 {standard_headcount} 人；今日考勤记录 {'已同步 ' + str(actual_headcount) + ' 人在岗' if has_today_att else '暂无当日考勤数据（待同步盖雅考勤）'}。",
-                    f"双证待完善 {new_emp_count} 人，重点关注 {special_focus_count} 人，本月加班临近红线 {ot_warn_count} 人。",
+                    f"双证待完善 {new_emp_count} 人，重点关注 {special_focus_count} 人。",
                     f"本月日考评记录 {len(grades)} 条{'（待班组长在员工考评页录入）' if not grades else ''}。"
                 ]
             },
@@ -676,9 +768,6 @@ def get_workshop_manager_cockpit():
         ws_emps = _get_workshop_employees(db, workshop_code) if workshop_code else []
         ws_eids = [e.employee_id for e in ws_emps]
 
-        max_ot_cfg = db.query(SysConfig).filter_by(config_key='MAX_OVERTIME_HOURS_PER_MONTH').first()
-        max_ot = float(max_ot_cfg.config_value) if max_ot_cfg else 36.0
-
         # 当月考勤、加班与考评（严格按真实数据，不造假）
         ot_map = {}
         today_att_map = {}
@@ -711,12 +800,48 @@ def get_workshop_manager_cockpit():
                 grade_delta_map[g.employee_id] = grade_delta_map.get(g.employee_id, 0) + val
 
         eq_all = db.query(BizEquipment).filter_by(workshop_code=workshop_code).all() if workshop_code else []
-        prod_stats = _calc_production_stats(db, target_date, month_mode=True)
+        prod_stats = _calc_production_stats(db, target_date, month_mode=True, workshop_code=workshop_code)
 
-        # 构建班组列表：优先 BaseTeam，否则按真实直属上级聚合
+        # 构建直接组长/班组列表：优先正式车间管理矩阵 BaseWorkshopManager(DIRECT_LEADER)，严禁再按 APHR HR 直属上级分组导致非生产人员混入
+        from app.models.master_data import BaseWorkshopManager
+        matrix_leaders = (
+            db.query(BaseWorkshopManager)
+            .filter(
+                BaseWorkshopManager.workshop_code == workshop_code,
+                BaseWorkshopManager.manage_level == 'DIRECT_LEADER',
+            )
+            .order_by(BaseWorkshopManager.id.asc())
+            .all()
+            if workshop_code else []
+        )
         db_teams = db.query(BaseTeam).filter_by(workshop_code=workshop_code).all() if workshop_code else []
         team_cards = []
-        if db_teams:
+        valid_w_all = sum(1 for e in ws_emps if e.work_cert_status == '有效')
+        valid_h_all = sum(1 for e in ws_emps if e.health_cert_status == '有效')
+        ws_ot_vals = [ot_map.get(eid, 0) for eid in ws_eids]
+        ws_ot_avg = round(sum(ws_ot_vals) / len(ws_ot_vals), 1) if ws_ot_vals else 0.0
+        ws_score_avg = round(sum(80 + grade_delta_map.get(eid, 0) for eid in ws_eids) / len(ws_eids), 1) if (ws_eids and grade_delta_map) else None
+        ws_actual_cnt = sum(1 for s in today_att_map.values() if s not in ['请假', '旷工', '缺勤', '休息']) if today_att_map else 0
+
+        if matrix_leaders:
+            for ml in matrix_leaders:
+                team_cards.append({
+                    "team_code": f"MGR:{ml.employee_id}",
+                    "team_name": f"{ml.employee_name}（直接组长）",
+                    "leader_name": ml.employee_name,
+                    "headcount": len(ws_emps),
+                    "actual_count": ws_actual_cnt,
+                    "achievement_rate": prod_stats['achievement_rate'] if prod_stats.get('scope_mode') == 'workshop' else None,
+                    "fpy": prod_stats['fpy'] if prod_stats.get('scope_mode') == 'workshop' else None,
+                    "pending_wo": prod_stats['pending_wo_count'] if prod_stats.get('scope_mode') == 'workshop' else 0,
+                    "eq_inspected_text": f"{sum(1 for e in eq_all if e.today_inspected and e.last_inspect_time and e.last_inspect_time.date() == target_date)}/{len(eq_all)}" if eq_all else "未录入",
+                    "ot_avg": ws_ot_avg,
+                    "ot_load_pct": 0,
+                    "score_avg": ws_score_avg,
+                    "status": "normal",
+                    "note": f"车间全员共享派工 · 健康证有效 {valid_h_all}/{len(ws_emps)}，上岗证有效 {valid_w_all}/{len(ws_emps)}"
+                })
+        elif db_teams:
             for t in db_teams:
                 t_members = [e for e in ws_emps if t.leader_id and e.direct_manager_id == t.leader_id]
                 t_eids = [e.employee_id for e in t_members]
@@ -738,44 +863,32 @@ def get_workshop_manager_cockpit():
                     "pending_wo": 0,
                     "eq_inspected_text": f"{t_eq_ok}/{len(t_eqs)}" if t_eqs else "未录入",
                     "ot_avg": ot_avg,
-                    "ot_load_pct": min(100, round(ot_avg / max_ot * 100)) if ot_avg > 0 else 0,
+                    "ot_load_pct": 0,
                     "score_avg": round(sum(80 + grade_delta_map.get(eid, 0) for eid in t_eids) / len(t_eids), 1) if (t_eids and grade_delta_map) else None,
                     "status": "normal",
                     "note": f"在职 {len(t_members)} 人，持有效上岗证 {sum(1 for e in t_members if e.work_cert_status == '有效')} 人"
                 })
-        else:
-            mgr_groups = defaultdict(list)
-            for e in ws_emps:
-                key = (e.direct_manager_id or 'UNASSIGNED', e.direct_manager_name or '未指定上级')
-                mgr_groups[key].append(e)
-            for (mid, mname), t_members in sorted(mgr_groups.items(), key=lambda x: -len(x[1])):
-                t_eids = [e.employee_id for e in t_members]
-                t_atts = [today_att_map[eid] for eid in t_eids if eid in today_att_map]
-                t_actual = sum(1 for s in t_atts if s not in ['请假', '旷工', '缺勤', '休息']) if t_atts else 0
-                t_ot_vals = [ot_map.get(eid, 0) for eid in t_eids]
-                ot_avg = round(sum(t_ot_vals) / len(t_ot_vals), 1) if t_ot_vals else 0.0
-                valid_w = sum(1 for e in t_members if e.work_cert_status == '有效')
-                valid_h = sum(1 for e in t_members if e.health_cert_status == '有效')
-                team_cards.append({
-                    "team_code": f"MGR:{mid}",
-                    "team_name": f"{mname}班组",
-                    "leader_name": mname,
-                    "headcount": len(t_members),
-                    "actual_count": t_actual,
-                    "achievement_rate": None,
-                    "fpy": None,
-                    "pending_wo": 0,
-                    "eq_inspected_text": "未录入",
-                    "ot_avg": ot_avg,
-                    "ot_load_pct": min(100, round(ot_avg / max_ot * 100)) if ot_avg > 0 else 0,
-                    "score_avg": round(sum(80 + grade_delta_map.get(eid, 0) for eid in t_eids) / len(t_eids), 1) if (t_eids and grade_delta_map) else None,
-                    "status": "normal",
-                    "note": f"健康证有效 {valid_h}/{len(t_members)}，上岗证有效 {valid_w}/{len(t_members)}"
-                })
+        elif ws_emps:
+            team_cards.append({
+                "team_code": f"WS:{workshop_code}",
+                "team_name": f"{workshop_code}（未分班组）",
+                "leader_name": "-",
+                "headcount": len(ws_emps),
+                "actual_count": ws_actual_cnt,
+                "achievement_rate": None,
+                "fpy": None,
+                "pending_wo": 0,
+                "eq_inspected_text": "未录入",
+                "ot_avg": ws_ot_avg,
+                "ot_load_pct": 0,
+                "score_avg": ws_score_avg,
+                "status": "normal",
+                "note": f"健康证有效 {valid_h_all}/{len(ws_emps)}，上岗证有效 {valid_w_all}/{len(ws_emps)}"
+            })
 
         total_hc = len(ws_emps)
         total_actual = sum(1 for s in today_att_map.values() if s not in ['请假', '旷工', '缺勤', '休息']) if today_att_map else 0
-        ot_warn_people = sum(1 for eid in ws_eids if ot_map.get(eid, 0) >= max_ot * 0.8)
+        ot_warn_people = 0
 
         eq_inspected_cnt = sum(1 for e in eq_all if e.today_inspected and e.last_inspect_time and e.last_inspect_time.date() == target_date)
         eq_maint_due_cnt = sum(1 for e in eq_all if e.status == 'MAINT_DUE')
@@ -852,10 +965,18 @@ def get_workshop_manager_cockpit():
                 } for e in eq_all[:20]]
             },
             "ai_guides": {
-                "team_coord": f"车间【{workshop_code}】在职 {total_hc} 人，按直属上级汇总 {len(team_cards)} 个班组；今日考勤{'已同步 ' + str(total_actual) + ' 人' if today_att_map else '暂无当日考勤数据'}。",
+                "team_coord": (
+                    f"车间【{workshop_code}】在职 {total_hc} 人，"
+                    f"{'配置直接组长 ' + str(len(matrix_leaders)) + ' 人（' + '、'.join(m.employee_name for m in matrix_leaders) + '）' if matrix_leaders else '共 ' + str(len(team_cards)) + ' 个班组'}；"
+                    f"今日考勤{'已同步 ' + str(total_actual) + ' 人' if today_att_map else '暂无当日考勤数据'}。"
+                ),
                 "quality": f"本月综合直通良率 FPY：{(str(prod_stats['fpy']) + '%') if prod_stats['fpy'] is not None else '暂无本月报工数据'}。",
                 "equipment": f"当前车间建档设备 {len(eq_all)} 台{'（尚未录入本车间设备记录，请业务维护）' if len(eq_all) == 0 else f'，今日点检 {eq_inspected_cnt}/{len(eq_all)} 台，待保养 {eq_maint_due_cnt} 台，维修中 {eq_repair_cnt} 台'}。",
-                "delivery": f"本月计划订单 {prod_stats['order_count']} 单，达成率：{(str(prod_stats['achievement_rate']) + '%') if prod_stats['achievement_rate'] is not None else '暂无本月生产订单数据'}。",
+                "delivery": (
+                    f"{'本车间' if prod_stats.get('scope_mode') == 'workshop' else '全厂'}本月计划订单 {prod_stats['order_count']} 单，达成率："
+                    f"{(str(prod_stats['achievement_rate']) + '%') if prod_stats['achievement_rate'] is not None else '暂无本月生产订单数据'}"
+                    f"{'（本车间暂未配置SAP工作中心映射）' if prod_stats.get('scope_mode') == 'plant_fallback' else ''}。"
+                ),
                 "advice": f"1. 当前车间设备台账 {'已建档 ' + str(len(eq_all)) + ' 台' if eq_all else '为空，建议在【人工数据维护】录入本车间设备'}；2. 点击左侧任意班组卡片可下钻查看对应班组长现场看板。"
             }
         })
@@ -866,23 +987,125 @@ def get_workshop_manager_cockpit():
 @cockpit_bp.route("/plant-director", methods=["GET"])
 def get_plant_director_cockpit():
     ensure_cockpit_tables()
+    from app.api.auth import _get_current_user_from_request
+    from app.services.aphr_service import resolve_operator_personnel_scope
+    from app.services.attendance_report_service import compute_attendance_and_focus_metrics
+    from app.models.master_data import BaseWorkshop, BaseWorkshopManager
+
     db = SessionLocal()
     try:
         target_date = _parse_date(request.args.get('date', ''))
         month_start = target_date.replace(day=1)
+        req_bu = (request.args.get('business_unit') or '').strip()
 
-        total_emp = db.query(BaseEmployee).filter(BaseEmployee.status == '在职').count()
-        valid_health = db.query(BaseEmployee).filter(BaseEmployee.status == '在职', BaseEmployee.health_cert_status == '有效').count()
-        valid_work = db.query(BaseEmployee).filter(BaseEmployee.status == '在职', BaseEmployee.work_cert_status == '有效').count()
+        # 1. 严格限定在正式启用车间（base_workshop.is_active=True）及当前登录人管辖范围内，彻底剔除历史旧车间数据
+        user = _get_current_user_from_request(db)
+        scope = resolve_operator_personnel_scope(db, user=user)
+        can_view_all = bool(scope.get("can_view_all"))
+        allowed_ws_set = set(scope.get("allowed_workshops") or [])
 
-        # 真实当月日考评月度分分布（无数据则为 0，不兜底 68/212/88/12）
-        grades_raw = db.query(
-            BizEmployeeDailyGrade.employee_id,
-            func.sum(BizEmployeeDailyGrade.score).label('delta')
-        ).filter(
-            BizEmployeeDailyGrade.grade_date >= month_start,
-            BizEmployeeDailyGrade.grade_date <= target_date
-        ).group_by(BizEmployeeDailyGrade.employee_id).all()
+        ws_q = db.query(BaseWorkshop).filter(BaseWorkshop.is_active == True)
+        if not can_view_all and allowed_ws_set:
+            ws_q = ws_q.filter(BaseWorkshop.workshop_code.in_(list(allowed_ws_set)))
+        elif not can_view_all and not allowed_ws_set:
+            ws_q = ws_q.filter(False)
+        formal_ws_objs = ws_q.order_by(BaseWorkshop.workshop_code.asc()).all()
+        formal_ws_codes = [w.workshop_code for w in formal_ws_objs]
+        formal_ws_code_set = set(formal_ws_codes)
+
+        # 读取全部正式车间在职员工（仅正式车间，不含 577 名旧车间及非生产人员）
+        all_formal_emps = (
+            db.query(BaseEmployee)
+            .filter(
+                BaseEmployee.status == '在职',
+                BaseEmployee.workshop_code.isnot(None),
+                BaseEmployee.workshop_code != '',
+            )
+            .order_by(BaseEmployee.employee_id.asc())
+            .all()
+        )
+        all_formal_emps = [
+            e for e in all_formal_emps
+            if any(tk.strip() in formal_ws_code_set for tk in str(e.workshop_code).split(','))
+        ]
+
+        def _norm_bu(val: str) -> str:
+            s = (val or '').strip()
+            if not s:
+                return ''
+            # 事业部名称去除 "-生产部/-品质部/-技术部" 等下级部门后缀，统一归口到事业部层级
+            if '-' in s:
+                return s.split('-', 1)[0].strip()
+            return s
+
+        # 收集真实的事业部选项（来自正式车间配置 + 正式车间在职人员 prod_dept_name）
+        bu_set = set()
+        for w in formal_ws_objs:
+            for b in str(w.business_units or '').split(','):
+                nb = _norm_bu(b)
+                if nb:
+                    bu_set.add(nb)
+        for e in all_formal_emps:
+            nb = _norm_bu(e.prod_dept_name or '')
+            if nb:
+                bu_set.add(nb)
+
+        # 若当前登录人为总监/副总且显式绑定了管辖事业部，则严格限定其可见事业部与人员范围
+        user_bound_bus = []
+        if user and user.role == "PLANT_DIRECTOR" and getattr(user, "managed_business_units", None):
+            user_bound_bus = [_norm_bu(x) for x in str(user.managed_business_units).split(",") if _norm_bu(x)]
+        if user_bound_bus:
+            bu_set = {b for b in bu_set if b in user_bound_bus} or set(user_bound_bus)
+
+        business_unit_options = sorted(bu_set)
+
+        req_bu_norm = _norm_bu(req_bu)
+        if user_bound_bus and req_bu_norm and req_bu_norm not in user_bound_bus:
+            req_bu_norm = user_bound_bus[0]
+
+        # 按所选事业部（或总监绑定的事业部集合）过滤人员与车间
+        if req_bu_norm:
+            scoped_emps = [e for e in all_formal_emps if _norm_bu(e.prod_dept_name or '') == req_bu_norm]
+        elif user_bound_bus:
+            scoped_emps = [e for e in all_formal_emps if _norm_bu(e.prod_dept_name or '') in user_bound_bus]
+        else:
+            scoped_emps = list(all_formal_emps)
+
+        scoped_eids = [e.employee_id for e in scoped_emps]
+        emps_by_ws = defaultdict(list)
+        for e in scoped_emps:
+            for tk in str(e.workshop_code or '').split(','):
+                tk = tk.strip()
+                if tk in formal_ws_code_set:
+                    emps_by_ws[tk].append(e)
+
+        scoped_ws_objs = [
+            w for w in formal_ws_objs
+            if (not req_bu_norm)
+            or (len(emps_by_ws.get(w.workshop_code, [])) > 0)
+            or any(_norm_bu(b) == req_bu_norm for b in str(w.business_units or '').split(','))
+        ]
+        scoped_ws_codes = [w.workshop_code for w in scoped_ws_objs]
+
+        total_emp = len(scoped_emps)
+        valid_health = sum(1 for e in scoped_emps if e.health_cert_status == '有效')
+        valid_work = sum(1 for e in scoped_emps if e.work_cert_status == '有效')
+
+        # 真实当月日考评月度分分布（仅统计正式车间人员）
+        grades_raw = (
+            db.query(
+                BizEmployeeDailyGrade.employee_id,
+                func.sum(BizEmployeeDailyGrade.score).label('delta')
+            )
+            .filter(
+                BizEmployeeDailyGrade.employee_id.in_(scoped_eids),
+                BizEmployeeDailyGrade.grade_date >= month_start,
+                BizEmployeeDailyGrade.grade_date <= target_date
+            )
+            .group_by(BizEmployeeDailyGrade.employee_id)
+            .all()
+            if scoped_eids else []
+        )
         s_cnt, a_cnt, b_cnt, c_cnt = 0, 0, 0, 0
         for _, d in grades_raw:
             score = 80 + int(d or 0)
@@ -895,115 +1118,100 @@ def get_plant_director_cockpit():
             else:
                 c_cnt += 1
 
-        # 真实当月加班合规分布
-        ot_rows = db.query(
-            BizEmployeeAttendance.employee_id,
-            func.sum(BizEmployeeAttendance.calculated_overtime).label('ot')
-        ).filter(
-            BizEmployeeAttendance.attendance_date >= month_start,
-            BizEmployeeAttendance.attendance_date <= target_date
-        ).group_by(BizEmployeeAttendance.employee_id).all()
-        safe_ot, warn_ot, crit_ot = 0, 0, 0
-        for _, ot in ot_rows:
-            v = float(ot or 0)
-            if v >= 33:
-                crit_ot += 1
-            elif v >= 25:
-                warn_ot += 1
-            else:
-                safe_ot += 1
-        ot_total_people = safe_ot + warn_ot + crit_ot
-        overtime_compliance_rate = round((safe_ot + warn_ot) / ot_total_people * 100, 1) if ot_total_people > 0 else None
+        # 当月考勤工时分布（仅统计正式车间人员；公司无月36小时加班红线限制）
+        ot_rows = (
+            db.query(
+                BizEmployeeAttendance.employee_id,
+                func.sum(BizEmployeeAttendance.calculated_overtime).label('ot')
+            )
+            .filter(
+                BizEmployeeAttendance.employee_id.in_(scoped_eids),
+                BizEmployeeAttendance.attendance_date >= month_start,
+                BizEmployeeAttendance.attendance_date <= target_date
+            )
+            .group_by(BizEmployeeAttendance.employee_id)
+            .all()
+            if scoped_eids else []
+        )
+        safe_ot, warn_ot, crit_ot = len(ot_rows), 0, 0
+        overtime_compliance_rate = None
 
-        # 真实当日全厂出勤率（无考勤记录则返回 None）
-        today_att_rows = db.query(BizEmployeeAttendance).filter(
-            BizEmployeeAttendance.attendance_date == target_date
-        ).all()
-        today_att_map = {a.employee_id: a.attendance_status for a in today_att_rows}
-        if today_att_rows:
-            present_cnt = sum(1 for a in today_att_rows if a.attendance_status not in ['请假', '旷工', '缺勤', '休息'])
-            attendance_rate = round(present_cnt / len(today_att_rows) * 100, 1)
-        else:
-            attendance_rate = None
+        # 统一出勤与特别关注指标（严格仅统计正式车间人员）
+        plant_att_metrics = compute_attendance_and_focus_metrics(db, scoped_emps, target_date)
+        attended_eid_set = {r["employee_id"] for r in plant_att_metrics["details"]["attended"]}
 
         prod_stats = _calc_production_stats(db, target_date, month_mode=True)
 
-        # 真实全厂车间总览（来自 APHR 在职员工所属车间）
-        real_workshops = _get_real_workshops_summary(db)
-        eq_all = db.query(BizEquipment).all()
+        eq_all = db.query(BizEquipment).filter(BizEquipment.workshop_code.in_(scoped_ws_codes)).all() if scoped_ws_codes else []
         eq_by_ws = defaultdict(list)
         for e in eq_all:
             if e.workshop_code:
                 eq_by_ws[e.workshop_code].append(e)
 
-        # 统计各车间下真实班组数（按直属上级去重）
-        active_mgr_ws = (
-            db.query(BaseEmployee.direct_manager_id)
+        # 统计正式车间直接组长人数
+        active_leader_cnt = (
+            db.query(BaseWorkshopManager.employee_id)
             .filter(
-                BaseEmployee.status == '在职',
-                BaseEmployee.workshop_code.isnot(None),
-                BaseEmployee.workshop_code != '',
-                BaseEmployee.direct_manager_id.isnot(None),
-                BaseEmployee.direct_manager_id != '',
+                BaseWorkshopManager.workshop_code.in_(scoped_ws_codes),
+                BaseWorkshopManager.manage_level == 'DIRECT_LEADER',
             )
             .distinct()
             .count()
+            if scoped_ws_codes else 0
         )
 
         workshop_cards = []
-        for w in real_workshops:
-            w_code = w["workshop_code"]
-            w_eids = w["employee_ids"]
-            w_atts = [today_att_map[eid] for eid in w_eids if eid in today_att_map]
-            if w_atts:
-                w_present = sum(1 for s in w_atts if s not in ['请假', '旷工', '缺勤', '休息'])
-                att_str = f"{w_present}/{w['headcount']}"
-            else:
-                att_str = f"-/{w['headcount']}"
+        for w in scoped_ws_objs:
+            w_code = w.workshop_code
+            w_emps = emps_by_ws.get(w_code, [])
+            w_hc = len(w_emps)
+            w_present = sum(1 for e in w_emps if e.employee_id in attended_eid_set)
+            att_str = f"{w_present}/{w_hc}" if plant_att_metrics["has_attendance_data"] else f"-/{w_hc}"
             w_eqs = eq_by_ws.get(w_code, [])
+            mgr_name = w.manager_name or w.supervisor_name or w.dept_head_name or '-'
+            w_vh = sum(1 for e in w_emps if e.health_cert_status == '有效')
+            w_vw = sum(1 for e in w_emps if e.work_cert_status == '有效')
             workshop_cards.append({
                 "workshop_code": w_code,
-                "workshop_name": w["workshop_name"],
-                "manager_name": w["manager_name"],
-                "headcount": w["headcount"],
+                "workshop_name": w.workshop_name or w_code,
+                "manager_name": mgr_name,
+                "headcount": w_hc,
                 "attendance": att_str,
                 "achievement_rate": None,
                 "fpy": None,
-                "health_cert_rate": round(w["valid_health"] / max(1, w["headcount"]) * 100, 1),
-                "work_cert_rate": round(w["valid_work"] / max(1, w["headcount"]) * 100, 1),
+                "health_cert_rate": round(w_vh / max(1, w_hc) * 100, 1) if w_hc else 0.0,
+                "work_cert_rate": round(w_vw / max(1, w_hc) * 100, 1) if w_hc else 0.0,
                 "equipment_count": len(w_eqs),
                 "status": "待录入设备" if len(w_eqs) == 0 else "运行中"
             })
+        workshop_cards.sort(key=lambda x: (-x["headcount"], x["workshop_name"]))
 
-        real_ws_eqs = [e for w in real_workshops for e in eq_by_ws.get(w["workshop_code"], [])]
+        real_ws_eqs = eq_all
         eq_inspected = sum(1 for e in real_ws_eqs if e.today_inspected and e.last_inspect_time and e.last_inspect_time.date() == target_date)
         eq_maint_due = sum(1 for e in real_ws_eqs if e.status == 'MAINT_DUE')
 
         sap_ods_ops = db.query(SapOdsOrderOperation).count() or 0
         anomaly_total = db.query(BizDingtalkAnomaly).count() or 0
-        month_att_cnt = db.query(BizEmployeeAttendance).filter(
-            BizEmployeeAttendance.attendance_date >= month_start,
-            BizEmployeeAttendance.attendance_date <= target_date
-        ).count() or 0
+        month_att_cnt = (
+            db.query(BizEmployeeAttendance)
+            .filter(
+                BizEmployeeAttendance.employee_id.in_(scoped_eids),
+                BizEmployeeAttendance.attendance_date >= month_start,
+                BizEmployeeAttendance.attendance_date <= target_date
+            )
+            .count()
+            if scoped_eids else 0
+        )
 
         alerts, _marquee_scope = get_marquee_alerts_for_cockpit(db, role='PLANT_DIRECTOR')
-
-        from app.services.attendance_report_service import compute_attendance_and_focus_metrics
-        prod_active_emps = (
-            db.query(BaseEmployee)
-            .filter(
-                BaseEmployee.status == '在职',
-                BaseEmployee.workshop_code.isnot(None),
-                BaseEmployee.workshop_code != '',
-            )
-            .order_by(BaseEmployee.employee_id.asc())
-            .all()
-        )
-        plant_att_metrics = compute_attendance_and_focus_metrics(db, prod_active_emps, target_date)
+        scope_label = req_bu if req_bu else f"全部事业部（{' / '.join(business_unit_options)}）" if business_unit_options else "正式生产车间"
 
         return jsonify({
             "date": target_date.strftime('%Y-%m-%d'),
             "month": target_date.strftime('%Y-%m'),
+            "business_unit": req_bu,
+            "business_unit_options": business_unit_options,
+            "scope_label": scope_label,
             "pedestals": {
                 "attended_count": plant_att_metrics["attended_count"],
                 "attendance_rate": plant_att_metrics["attendance_rate"],
@@ -1012,8 +1220,8 @@ def get_plant_director_cockpit():
                 "total_headcount": plant_att_metrics["total_headcount"],
                 "has_attendance_data": plant_att_metrics["has_attendance_data"],
                 "total_employees": total_emp,
-                "workshop_count": len(real_workshops),
-                "team_count": active_mgr_ws
+                "workshop_count": len(scoped_ws_objs),
+                "team_count": active_leader_cnt
             },
             "pedestal_details": plant_att_metrics,
             "rings": {
@@ -1031,17 +1239,17 @@ def get_plant_director_cockpit():
                 "work_cert_rate": round(valid_work / max(1, total_emp) * 100, 1) if total_emp else 0.0
             },
             "integrations": [
-                {"name": "APHR 人事主数据系统", "status": "ONLINE", "desc": f"已同步在职员工 {total_emp} 人 | 覆盖 {len(real_workshops)} 个车间，健康证有效 {valid_health} 人、上岗证有效 {valid_work} 人"},
+                {"name": "APHR 人事主数据系统", "status": "ONLINE", "desc": f"正式生产在职 {total_emp} 人 | 覆盖 {len(scoped_ws_objs)} 个正式车间，健康证有效 {valid_health} 人、上岗证有效 {valid_work} 人"},
                 {"name": "SAP ERP 主数据与工单", "status": "ONLINE" if sap_ods_ops > 0 else "PENDING", "desc": f"SAP ODS 工序明细 {sap_ods_ops:,} 条 | 当月业务排产订单 {prod_stats['order_count']} 单"},
-                {"name": "盖雅考勤排班同步", "status": "ONLINE" if month_att_cnt > 0 else "PENDING", "desc": f"当月考勤记录 {month_att_cnt} 条{'（当月尚未同步考勤数据）' if month_att_cnt == 0 else ''}"},
-                {"name": "钉钉 8D 异常与设备台账", "status": "ONLINE", "desc": f"已同步钉钉生产异常 {anomaly_total} 条 | 真实车间设备建档 {len(real_ws_eqs)} 台"}
+                {"name": "盖雅考勤排班同步", "status": "ONLINE" if month_att_cnt > 0 else "PENDING", "desc": f"正式车间当月考勤记录 {month_att_cnt} 条{'（当月尚未同步考勤数据）' if month_att_cnt == 0 else ''}"},
+                {"name": "钉钉 8D 异常与设备台账", "status": "ONLINE", "desc": f"已同步钉钉生产异常 {anomaly_total} 条 | 正式车间设备建档 {len(real_ws_eqs)} 台"}
             ],
             "ai_guides": {
-                "org": f"全厂在职员工 {total_emp} 人，分布于 {len(real_workshops)} 个车间（{active_mgr_ws} 位一线直属主管）；健康证有效率 {round(valid_health / max(1, total_emp) * 100, 1)}%，上岗证有效率 {round(valid_work / max(1, total_emp) * 100, 1)}%。",
+                "org": f"当前范围（{req_bu or '全部事业部'}）正式生产在职 {total_emp} 人，分布于 {len(scoped_ws_objs)} 个正式车间（{active_leader_cnt} 位直接组长）；健康证有效率 {round(valid_health / max(1, total_emp) * 100, 1) if total_emp else 0.0}%，上岗证有效率 {round(valid_work / max(1, total_emp) * 100, 1) if total_emp else 0.0}%。",
                 "quality": f"当月直通良率 FPY：{(str(prod_stats['fpy']) + '%') if prod_stats['fpy'] is not None else '暂无当月报工数据（待接入报工或业务录入）'}；钉钉生产异常累计 {anomaly_total} 条。",
-                "equipment": f"当前真实车间已建档设备 {len(real_ws_eqs)} 台{'（尚未录入真实车间设备台账，请各车间通过人工数据维护建档）' if len(real_ws_eqs) == 0 else f'，今日点检 {eq_inspected}/{len(real_ws_eqs)} 台，待保养 {eq_maint_due} 台'}。",
+                "equipment": f"当前正式车间已建档设备 {len(real_ws_eqs)} 台{'（尚未录入真实车间设备台账，请各车间通过人工数据维护建档）' if len(real_ws_eqs) == 0 else f'，今日点检 {eq_inspected}/{len(real_ws_eqs)} 台，待保养 {eq_maint_due} 台'}。",
                 "delivery": f"当月排产订单 {prod_stats['order_count']} 单，报工良品 {prod_stats['total_yield']} 件{'（暂无当月业务排产/报工数据）' if prod_stats['order_count'] == 0 else ''}。",
-                "advice": f"1. 点击左侧任意真实车间可下钻查看车间经理与班组长视图；2. 当前缺失当月排产订单、报工、考勤及各车间设备/工位台账，请业务按需同步或录入。"
+                "advice": f"1. 点击左侧任意正式车间可下钻查看车间经理与班组长视图；2. 可在顶部切换事业部查看独立出勤与车间数据。"
             }
         })
     finally:
@@ -1650,9 +1858,9 @@ def ai_copilot_chat():
             parts.append(
                 f"3.【智能派工】当月共有 {prod_stats['pending_wo_count']} 笔待派工工单（{wo_desc}），系统将依据APHR有效上岗证技能、健康证及加班负荷推荐人选。"
             )
-        if any(k in q_lower for k in ['加班', '考勤', '工时', '36', '疲劳', '考评']):
-            ot_desc = ', '.join(f'{n}({h}H)' for n, h in high_ot) if high_ot else '暂无当月超过24H的加班记录'
-            parts.append(f"4.【加班合规与考勤】依据36H月度上限规则，重点关注人员：{ot_desc}。")
+        if any(k in q_lower for k in ['加班', '考勤', '工时', '疲劳', '考评']):
+            ot_desc = ', '.join(f'{n}({h}H)' for n, h in high_ot) if high_ot else '暂无明显高工时记录'
+            parts.append(f"4.【考勤与工时情况】当月工时较高人员：{ot_desc}。")
         if any(k in q_lower for k in ['设备', '点检', '保养', '维修', 'iot']):
             maint_desc = ', '.join(f'{e.equipment_code}({e.equipment_name})' for e in eq_maint) if eq_maint else '无待保养设备'
             parts.append(

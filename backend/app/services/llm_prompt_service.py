@@ -37,8 +37,7 @@ DEFAULT_PROMPTS: Dict[str, Dict[str, Any]] = {
             "- 工单号：{{work_order_code}}\n"
             "- 工序：{{process_name}}（工作中心：{{work_center}}，工厂：{{factory_no}}）\n"
             "- 计划数量：{{target_quantity}} {{unit}}\n"
-            "- 需求人数：{{required_count}} 人\n"
-            "- 当月({{month_label}})加班合规上限：{{max_ot}} 小时\n\n"
+            "- 需求人数：{{required_count}} 人\n\n"
             "【合规候选人列表（已限定在当前操作者管辖车间范围内）】\n"
             "{{candidates_text}}\n\n"
             "请严格按以下 JSON 格式输出（reason 需一句话说明为何从候选人中优先选择该员工，必须包含所属车间、岗位性质、健康证/上岗证状态及当月加班情况）：\n"
@@ -53,7 +52,7 @@ DEFAULT_PROMPTS: Dict[str, Dict[str, Any]] = {
             {"name": "target_quantity", "desc": "计划数量", "required": False, "sample": "1200"},
             {"name": "unit", "desc": "计量单位", "required": False, "sample": "EA"},
             {"name": "month_label", "desc": "统计月份标签", "required": False, "sample": "12月"},
-            {"name": "max_ot", "desc": "月度加班红线上限(H)", "required": False, "sample": "36"},
+            {"name": "max_ot", "desc": "兼容保留变量（公司无36H上限）", "required": False, "sample": "0"},
             {
                 "name": "candidates_text",
                 "desc": "合规候选员工明细列表（含双证/技能/加班/考评/负载）",
@@ -85,7 +84,7 @@ DEFAULT_PROMPTS: Dict[str, Dict[str, Any]] = {
             "5. 严格只输出合法 JSON，work_order_code 必须原样填写实际工单号，不要 markdown。"
         ),
         "user_prompt_template": (
-            "当月({{month_label}})加班上限{{max_overtime_hours}}小时，请为以下{{wo_count}}张工单择优排班：\n"
+            "请为以下{{wo_count}}张工单择优排班（统计月份：{{month_label}}）：\n"
             "【待排工单】\n"
             "{{work_orders_text}}\n"
             "【合规候选池】\n"
@@ -95,7 +94,7 @@ DEFAULT_PROMPTS: Dict[str, Dict[str, Any]] = {
         ),
         "variables_schema": [
             {"name": "month_label", "desc": "统计月份标签", "required": False, "sample": "12月"},
-            {"name": "max_overtime_hours", "desc": "月度加班上限小时数", "required": False, "sample": "36"},
+            {"name": "max_overtime_hours", "desc": "兼容保留变量（公司无36H上限）", "required": False, "sample": "0"},
             {"name": "wo_count", "desc": "本批联排工单数量", "required": False, "sample": "2"},
             {"name": "first_wo", "desc": "首张工单号（供JSON格式示例对齐）", "required": False, "sample": "WO-13551286-0010"},
             {

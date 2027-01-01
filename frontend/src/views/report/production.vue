@@ -11,14 +11,21 @@
         <div class="kpi-val" style="color:#4ade80;">{{ formatNum(summary.total_completed) }} <span class="unit">PCS</span></div>
       </div>
       <div class="cyber-panel kpi-box">
-        <div class="kpi-lbl">综合计划达成率</div>
+        <div class="kpi-lbl">综合计划达成率（实际产出/计划）</div>
         <div class="kpi-val" style="color:#38bdf8;">{{ summary.achievement_rate }}%</div>
       </div>
       <div class="cyber-panel kpi-box">
-        <div class="kpi-lbl">综合直通良率 (FPY)</div>
+        <div class="kpi-lbl">综合合格率（良品/实际产出）</div>
         <div class="kpi-val" :style="{ color: summary.yield_rate === null ? '#64748b' : (summary.yield_rate >= 98.5 ? '#4ade80' : '#fbbf24') }">
           {{ summary.yield_rate === null ? '-' : `${summary.yield_rate}%` }}
         </div>
+      </div>
+      <div class="cyber-panel kpi-box" :title="summary.efficiency_hint || '实际入库 / 车间员工出勤工时 × 各车间效率系数'">
+        <div class="kpi-lbl">车间效率系数</div>
+        <div class="kpi-val" style="color:#c084fc;">
+          {{ summary.efficiency_index !== null && summary.efficiency_index !== undefined ? summary.efficiency_index : '-' }}
+        </div>
+        <div class="kpi-sub">{{ summary.efficiency_hint || '请选择已维护系数的车间' }}</div>
       </div>
     </div>
 
@@ -26,8 +33,23 @@
       <template #header>
         <div class="filter-bar">
           <span class="panel-title-tag mr-10">// 生产报表</span>
-          <el-select v-model="factoryNo" placeholder="全部工厂" clearable style="width: 110px" class="mr-10" @change="resetAndFetch">
+          <el-select v-model="factoryNo" placeholder="全部工厂" clearable style="width: 108px" class="mr-10" @change="resetAndFetch">
             <el-option v-for="f in factories" :key="f" :label="f" :value="f" />
+          </el-select>
+          <el-select v-model="workshopCode" placeholder="全部车间" clearable filterable style="width: 155px" class="mr-10" @change="resetAndFetch">
+            <el-option
+              v-for="w in workshops"
+              :key="w.workshop_code"
+              :label="w.workshop_name"
+              :value="w.workshop_code"
+            >
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <span>{{ w.workshop_name }}</span>
+                <span style="font-size:11px;" :style="{ color: (w.material_count > 0 || w.mapped_count > 0) ? '#4ade80' : '#94a3b8' }">
+                  {{ w.material_count > 0 ? `${w.material_count}个物料` : (w.mapped_count > 0 ? `${w.mapped_count}个SAP中心` : '未映射') }}
+                </span>
+              </div>
+            </el-option>
           </el-select>
           <el-select v-model="statusFilter" placeholder="全部状态" clearable style="width: 125px" class="mr-10" @change="resetAndFetch">
             <el-option label="已建立 (CRTD)" value="CREATED" />
@@ -57,6 +79,15 @@
           <el-button type="info" plain class="ml-auto" @click="exportExcel">Excel 导出</el-button>
         </div>
       </template>
+
+      <el-alert
+        v-if="mappingHint"
+        :title="mappingHint"
+        type="warning"
+        show-icon
+        :closable="false"
+        style="margin-bottom: 10px; flex-shrink: 0;"
+      />
 
       <div class="table-wrap">
         <el-table :data="orders" v-loading="loading" border stripe height="100%" class="prod-report-table">
@@ -95,7 +126,7 @@
               <span class="nowrap-cell" style="color:#4ade80; font-weight:bold;">{{ formatNum(row.total_completed) }}</span>
             </template>
           </el-table-column>
-          <el-table-column prop="total_scrap" label="报工废品" width="74" align="right">
+          <el-table-column prop="total_scrap" label="不良品数" width="74" align="right">
             <template #default="{ row }">
               <span class="nowrap-cell" :style="{ color: row.total_scrap > 0 ? '#f87171' : '#64748b' }">{{ formatNum(row.total_scrap) }}</span>
             </template>
@@ -105,7 +136,7 @@
               <el-progress :percentage="Math.min(100, Number(row.achievement_rate || 0))" :stroke-width="9" :color="row.achievement_rate >= 90 ? '#00d4ff' : '#f59e0b'" />
             </template>
           </el-table-column>
-          <el-table-column label="直通良率" width="76" align="center">
+          <el-table-column label="合格率" width="76" align="center">
             <template #default="{ row }">
               <el-tag v-if="row.yield_rate !== null && row.yield_rate !== undefined" size="small" :type="row.yield_rate >= 98.5 ? 'success' : 'warning'">
                 {{ row.yield_rate }}%
@@ -217,9 +248,12 @@ const dateRange = ref<string[]>([
   dayjs().endOf('month').format('YYYY-MM-DD')
 ])
 const factoryNo = ref('')
+const workshopCode = ref('')
 const statusFilter = ref('')
 const productCode = ref('')
 const factories = ref<string[]>([])
+const workshops = ref<Array<{ workshop_code: string; workshop_name: string; sap_work_centers: string[]; mapped_count: number; material_count?: number }>>([])
+const mappingHint = ref('')
 
 const page = ref(1)
 const pageSize = ref(50)
@@ -230,10 +264,15 @@ const loading = ref(false)
 const summary = reactive({
   total_orders: 0,
   total_target: 0,
+  total_actual_output: 0,
   total_completed: 0,
   total_scrap: 0,
   achievement_rate: 0,
   yield_rate: null as number | null,
+  efficiency_index: null as number | null,
+  workshop_coef: null as number | null,
+  attendance_hours: 0,
+  efficiency_hint: '',
 })
 
 const dialogVisible = ref(false)
@@ -263,12 +302,14 @@ const formatNum = (val: any) => {
   return Number.isInteger(n) ? n.toLocaleString() : Number(n.toFixed(2)).toLocaleString()
 }
 
-const fetchFactories = async () => {
+const fetchFilterOptions = async () => {
   try {
-    const res = await axios.get('/api/v1/data/factories')
+    const res = await axios.get('/api/v1/report/production/options')
     factories.value = res.data.factories || []
+    workshops.value = res.data.workshops || []
   } catch {
     factories.value = ['4040', '4041', '4042', '4043', '4046', '4047', '4048', '4110']
+    workshops.value = []
   }
 }
 
@@ -284,14 +325,17 @@ const fetchData = async () => {
       params.end_date = dateRange.value[1]
     }
     if (factoryNo.value) params.factory_no = factoryNo.value
+    if (workshopCode.value) params.workshop_code = workshopCode.value
     if (statusFilter.value) params.status = statusFilter.value
     if (productCode.value.trim()) params.product_code = productCode.value.trim()
 
     const res = await axios.get('/api/v1/report/production', { params })
     orders.value = res.data.records || []
     total.value = res.data.total || 0
+    mappingHint.value = res.data.mapping_hint || ''
     Object.assign(summary, res.data.summary || {
-      total_orders: 0, total_target: 0, total_completed: 0, total_scrap: 0, achievement_rate: 0, yield_rate: null
+      total_orders: 0, total_target: 0, total_actual_output: 0, total_completed: 0, total_scrap: 0,
+      achievement_rate: 0, yield_rate: null, efficiency_index: null, workshop_coef: null, attendance_hours: 0, efficiency_hint: ''
     })
   } catch {
     ElMessage.error('查询生产报表失败')
@@ -325,7 +369,7 @@ const exportExcel = () => {
 }
 
 onMounted(() => {
-  fetchFactories()
+  fetchFilterOptions()
   fetchData()
 })
 </script>
@@ -337,7 +381,7 @@ onMounted(() => {
 }
 .kpi-strip {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 10px;
   flex-shrink: 0;
 }
@@ -346,6 +390,7 @@ onMounted(() => {
 }
 .kpi-lbl { font-size: 12px; color: #93c5fd; margin-bottom: 2px; }
 .kpi-val { font-size: 20px; font-weight: 800; }
+.kpi-sub { font-size: 11px; color: #94a3b8; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .unit { font-size: 11px; color: #64748b; }
 .mb-12 { margin-bottom: 8px; }
 .panel-title-tag { font-weight: bold; font-style: italic; color: #00f0ff; font-size: 14px; }

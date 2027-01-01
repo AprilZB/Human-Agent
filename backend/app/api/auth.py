@@ -98,6 +98,7 @@ def _serialize_user(
         "data_scope": role_obj.data_scope if role_obj else "SELF",
         "menu_permissions": (role_obj.menu_permissions or []) if role_obj else [],
         "workshop_code": user.workshop_code or ("全厂事业部" if user.role in ("SYS_ADMIN", "PLANT_DIRECTOR", "EXECUTIVE_VIEWER") else ""),
+        "managed_business_units": user.managed_business_units or "",
         "department_name": user.department_name or "",
         "position": user.position or "",
         "phone": user.phone or "",
@@ -637,6 +638,11 @@ def create_user():
             hashed_password=hash_password(password),
             role=role_code,
             workshop_code=str(data.get("workshop_code") or "").strip() or None,
+            managed_business_units=(
+                ",".join(data["managed_business_units"])
+                if isinstance(data.get("managed_business_units"), list)
+                else (str(data.get("managed_business_units") or "").strip() or None)
+            ),
             department_name=str(data.get("department_name") or "").strip() or None,
             position=str(data.get("position") or "").strip() or None,
             phone=str(data.get("phone") or "").strip() or None,
@@ -686,6 +692,14 @@ def update_user(user_id):
 
         if "is_active" in data:
             user.is_active = bool(data["is_active"])
+
+        if "managed_business_units" in data:
+            mbu = data.get("managed_business_units")
+            if isinstance(mbu, list):
+                user.managed_business_units = ",".join([str(x).strip() for x in mbu if str(x).strip()]) or None
+            else:
+                user.managed_business_units = str(mbu or "").strip() or None
+            user.role_locked = True
 
         for field in ("name", "workshop_code", "department_name", "position", "phone", "email"):
             if field in data and data[field] is not None:

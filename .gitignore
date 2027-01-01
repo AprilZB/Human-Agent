@@ -9,6 +9,7 @@ backend/cache/
 # Environment secrets
 .env
 backend/.env
+盖雅接口/测试库密钥.txt
 
 # Frontend
 frontend/node_modules/

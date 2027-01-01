@@ -22,6 +22,11 @@
           <AttendanceEmailPanel />
         </el-tab-pane>
 
+        <!-- Tab 1d: 盖雅 (Gaia) 排班假勤与加班对接 -->
+        <el-tab-pane label="盖雅 (Gaia) 考勤对接" name="gaia_sync">
+          <GaiaSyncPanel />
+        </el-tab-pane>
+
         <!-- Tab 2: APHR 人事系统对接与同步 -->
         <el-tab-pane label="人事系统 (APHR) 对接与同步" name="aphr">
           <!-- 顶部状态卡片行 -->
@@ -637,7 +642,7 @@
               <el-card shadow="never" class="status-card">
                 <template #header>
                   <div class="card-header-flex">
-                    <span class="font-bold">切换默认大模型 (仅后台管理员/厂长可操作)</span>
+                    <span class="font-bold">切换默认大模型 (仅后台管理员/总监可操作)</span>
                     <el-button type="primary" size="small" :loading="llmSaveLoading" @click="handleSaveLlm">保存并全局生效</el-button>
                   </div>
                 </template>
@@ -827,6 +832,7 @@ import UserRoleManagement from './UserRoleManagement.vue'
 import SapSyncPanel from './SapSyncPanel.vue'
 import AlertWarningPanel from './AlertWarningPanel.vue'
 import AttendanceEmailPanel from './AttendanceEmailPanel.vue'
+import GaiaSyncPanel from './GaiaSyncPanel.vue'
 import LlmPromptManager from './LlmPromptManager.vue'
 
 const userStore = useUserStore()

@@ -1,15 +1,545 @@
 {
-  "updated_at": "2026-12-18 02:10:38",
-  "total_docs": 664,
+  "updated_at": "2026-12-31 20:20:38",
+  "total_docs": 692,
   "category_counts": {
-    "AI_CHAT": 6,
+    "AI_CHAT": 7,
     "STATION_SKILL": 3,
     "DEFECT_SOLUTION": 2,
     "EQUIPMENT_MAINT": 2,
     "ARCHIVE": 0,
-    "ANOMALY_WORKFLOW": 651
+    "ANOMALY_WORKFLOW": 678
   },
   "documents": [
+    {
+      "doc_uid": "KB-ANOM-202612230334000224481",
+      "title": "[工艺异常] 3105设备JFNL3512壁厚",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "首次"
+      ],
+      "summary": "【球囊车间 / 球囊成型】3105设备JFNL3512壁厚 ｜ 真因：近端材料未拉伸好",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612230334000224481_3105设备JFNL3512壁厚.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-31 20:20:33"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612280940000209472",
+      "title": "[工艺异常] 446设备RD3516划痕异常",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "首次"
+      ],
+      "summary": "【球囊车间 / 球囊成型】446设备RD3516划痕异常 ｜ 真因：球囊脱模过程中，压力过大，导致球囊膨胀出模导致划痕严重",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612280940000209472_446设备RD3516划痕异常.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-31 20:20:33"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612310900000231950",
+      "title": "[设备异常] 启动键按钮卡死",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "马小凡",
+      "tags": [
+        "设备异常",
+        "金属材料-涂层车间",
+        "涂覆顶层",
+        "黄级",
+        "首次"
+      ],
+      "summary": "【金属材料-涂层车间 / 涂覆顶层】启动键按钮卡死 ｜ 真因：员工清洁设备时把稀释剂滴到按钮上把按钮密封胶条腐蚀了。",
+      "file_path": "06_生产异常流程归档/设备异常/2026-12/202612310900000231950_启动键按钮卡死.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-31 20:20:32"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612252115000550551",
+      "title": "[工艺异常] 3196设备RD3035-2规格畸形异常",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "重复发生"
+      ],
+      "summary": "【球囊车间 / 球囊成型】3196设备RD3035-2规格畸形异常 ｜ 真因：水套温度不稳定",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612252115000550551_3196设备RD3035-2规格畸形异常.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-31 14:49:46"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612252134000384686",
+      "title": "[工艺异常] 446设备Pioneer2515-3规格长度短异常",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "首次"
+      ],
+      "summary": "【球囊车间 / 球囊成型】446设备Pioneer2515-3规格长度短异常 ｜ 真因：长度范围较为严格",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612252134000384686_446设备Pioneer2515-3规格长度短异常.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-31 14:49:46"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612260123000421235",
+      "title": "[工艺异常] 578设备RD2526壁厚异常",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "重复发生"
+      ],
+      "summary": "【球囊车间 / 球囊成型】578设备RD2526壁厚异常 ｜ 真因：水套实测温度高",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612260123000421235_578设备RD2526壁厚异常.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-31 14:49:46"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612281213000294195",
+      "title": "[设备异常] 1166设备异常跳匝",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "设备异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "重复发生"
+      ],
+      "summary": "【球囊车间 / 球囊成型】1166设备异常跳匝 ｜ 真因：加热管短路",
+      "file_path": "06_生产异常流程归档/设备异常/2026-12/202612281213000294195_1166设备异常跳匝.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-31 14:49:46"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612281338000117880",
+      "title": "[工艺异常] 3193设备SXS40012模具异常",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "首次"
+      ],
+      "summary": "【球囊车间 / 球囊成型】3193设备SXS40012模具异常 ｜ 真因：模具损伤",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612281338000117880_3193设备SXS40012模具异常.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-31 14:49:46"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612112332000041796",
+      "title": "[工艺异常] 3196设备RD4038长度长、弯曲异常",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "余传华",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "首次"
+      ],
+      "summary": "【球囊车间 / 球囊成型】3196设备RD4038长度长、弯曲异常 ｜ 真因：成型气压不稳定，更换大一号针头升版参数",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612112332000041796_3196设备RD4038长度长、弯曲异常.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-29 20:49:46"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612231736000483663",
+      "title": "[设备异常] 粘度计异常",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "马小凡",
+      "tags": [
+        "设备异常",
+        "金属材料-涂层车间",
+        "配液室粘度计数值异常",
+        "黑级",
+        "首次"
+      ],
+      "summary": "【金属材料-涂层车间 / 配液室粘度计数值异常】粘度计异常 ｜ 真因：粘度计宝石基座磨损。",
+      "file_path": "06_生产异常流程归档/设备异常/2026-12/202612231736000483663_粘度计异常.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-29 20:49:46"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612240128000580623",
+      "title": "[工艺异常] 682设备SCJ4516规格远端畸形",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "首次"
+      ],
+      "summary": "【球囊车间 / 球囊成型】682设备SCJ4516规格远端畸形 ｜ 真因：参数波动",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612240128000580623_682设备SCJ4516规格远端畸形.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-29 20:49:46"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612242132000268626",
+      "title": "[工艺异常] 1241设备SXS37512规格壁厚",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "首次"
+      ],
+      "summary": "【球囊车间 / 球囊成型】1241设备SXS37512规格壁厚 ｜ 真因：温度压力波动",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612242132000268626_1241设备SXS37512规格壁厚.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-29 20:49:46"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612241506000410887",
+      "title": "[设备异常] 双工位",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "马小凡",
+      "tags": [
+        "设备异常",
+        "金属材料-涂层车间",
+        "涂覆工序",
+        "黄级",
+        "重复发生"
+      ],
+      "summary": "【金属材料-涂层车间 / 涂覆工序】双工位 ｜ 真因：/",
+      "file_path": "06_生产异常流程归档/设备异常/2026-12/202612241506000410887_双工位.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-28 14:49:45"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612250555000379228",
+      "title": "[工艺异常] 579设备Pioneer1712规格长度短",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "首次"
+      ],
+      "summary": "【球囊车间 / 球囊成型】579设备Pioneer1712规格长度短 ｜ 真因：长度下限",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612250555000379228_579设备Pioneer1712规格长度短.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-28 14:49:45"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612230122000069998",
+      "title": "[工艺异常] 3196设备SCJ4541规格参数连续拉断",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "首次"
+      ],
+      "summary": "【球囊车间 / 球囊成型】3196设备SCJ4541规格参数连续拉断 ｜ 真因：行程与原参数不匹配",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612230122000069998_3196设备SCJ4541规格参数连续拉断.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-26 02:49:45"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612230131000208706",
+      "title": "[工艺异常] 578设备LSL20010球囊外观异常",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "首次"
+      ],
+      "summary": "【球囊车间 / 球囊成型】578设备LSL20010球囊外观异常 ｜ 真因：内层pebax材料失效",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612230131000208706_578设备LSL20010球囊外观异常.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-26 02:49:45"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612230327000168164",
+      "title": "[工艺异常] 580设备SCJ2216平直段多条短划痕和类似胶状物体",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "首次"
+      ],
+      "summary": "【球囊车间 / 球囊成型】580设备SCJ2216平直段多条短划痕和类似胶状物体 ｜ 真因：成型温度过高",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612230327000168164_580设备SCJ2216平直段多条短划痕和类似胶状物体.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-26 02:49:45"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612211130000000542",
+      "title": "[质量异常] 产品泄漏测试不合格",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "周礼波",
+      "tags": [
+        "质量异常",
+        "百通PI注册人",
+        "整体泄漏检验",
+        "黄级",
+        "重复发生"
+      ],
+      "summary": "【百通PI注册人 / 整体泄漏检验】产品泄漏测试不合格 ｜ 真因：球囊翼片夹缝内有金属亮片,压握后对球囊翼片产生损伤,在测泄漏过程经压力充盈后,产生泄漏",
+      "file_path": "06_生产异常流程归档/质量异常/2026-12/202612211130000000542_产品泄漏测试不合格.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-25 14:49:45"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612111059000333854",
+      "title": "[工艺异常] 447设备SXS35012参数白班多壁薄异常",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "重复发生"
+      ],
+      "summary": "【球囊车间 / 球囊成型】447设备SXS35012参数白班多壁薄异常 ｜ 真因：/",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612111059000333854_447设备SXS35012参数白班多壁薄异常.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-25 02:49:45"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612180613000095746",
+      "title": "[工艺异常] 3193设备SXS40012规格内径长度短",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "首次"
+      ],
+      "summary": "【球囊车间 / 球囊成型】3193设备SXS40012规格内径长度短 ｜ 真因：远端拉伸量小",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612180613000095746_3193设备SXS40012规格内径长度短.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-25 02:49:45"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612220149000139407",
+      "title": "[工艺异常] 3196设备SCJ3541规格壁薄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "首次"
+      ],
+      "summary": "【球囊车间 / 球囊成型】3196设备SCJ3541规格壁薄 ｜ 真因：行程不一致",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612220149000139407_3196设备SCJ3541规格壁薄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-25 02:49:45"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612231740000141421",
+      "title": "[设备异常] 涂覆2号机红外损坏",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "马小凡",
+      "tags": [
+        "设备异常",
+        "金属材料-涂层车间",
+        "涂覆工序",
+        "灰级",
+        "重复发生"
+      ],
+      "summary": "【金属材料-涂层车间 / 涂覆工序】涂覆2号机红外损坏 ｜ 真因：/",
+      "file_path": "06_生产异常流程归档/设备异常/2026-12/202612231740000141421_涂覆2号机红外损坏.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-24 14:17:16"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612170627000240649",
+      "title": "[工艺异常] 3103设备SXS27512-2规格近端内径小",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "首次"
+      ],
+      "summary": "【球囊车间 / 球囊成型】3103设备SXS27512-2规格近端内径小 ｜ 真因：一次拉伸量小，导致内径小",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612170627000240649_3103设备SXS27512-2规格近端内径小.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-23 20:28:48"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612091314000185811",
+      "title": "[工艺异常] 2890设备IQPTA25120划痕异常",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "重复发生"
+      ],
+      "summary": "【球囊车间 / 球囊成型】2890设备IQPTA25120划痕异常 ｜ 真因：平直模内腔异物，烧结清洗后正常生产",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612091314000185811_2890设备IQPTA25120划痕异常.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-22 20:28:48"
+    },
+    {
+      "doc_uid": "KB-CHAT-20261221121743-53aeed",
+      "title": "当前车间良率(FPY)与达成率如何？",
+      "category": "AI_CHAT",
+      "category_dir": "01_AI对话记录",
+      "owner_user_id": "404201016",
+      "owner_user_name": "胡爱民",
+      "tags": [
+        "AI对话",
+        "后部备件",
+        "rule-fallback"
+      ],
+      "summary": "提问：当前车间良率(FPY)与达成率如何？ | 回答：1.【良率与达成率】后部备件当月计划总产量 7295915 件，已报工良品 4243999 件，计划达成率 **58.2%**；实际直通良率 **FPY：95.66%**（目标 98.5%）。\n2.【当月制程不良】暂无录入记录。",
+      "file_path": "01_AI对话记录/2026-12/404201016_胡爱民/CHAT-20261221121743-53aeed.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-21 12:17:36"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612091836000338648",
+      "title": "[工艺异常] 2773设备RD4029长度短壁薄异常",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "重复发生"
+      ],
+      "summary": "【球囊车间 / 球囊成型】2773设备RD4029长度短壁薄异常 ｜ 真因：温度波动",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612091836000338648_2773设备RD4029长度短壁薄异常.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-19 02:15:56"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612150139000434617",
+      "title": "[工艺异常] 447设备SXS35012规格远端深划痕异常",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "重复发生"
+      ],
+      "summary": "【球囊车间 / 球囊成型】447设备SXS35012规格远端深划痕异常 ｜ 真因：模具内部存在异物",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612150139000434617_447设备SXS35012规格远端深划痕异常.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-19 02:15:56"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612152122000325722",
+      "title": "[工艺异常] 3193设备DJJ2015远端内径小异常",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
+        "黄级",
+        "首次"
+      ],
+      "summary": "【球囊车间 / 球囊成型】3193设备DJJ2015远端内径小异常 ｜ 真因：端模尺寸偏小，无法到达标准，让步放行",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612152122000325722_3193设备DJJ2015远端内径小异常.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-19 02:15:56"
+    },
     {
       "doc_uid": "KB-ANOM-202612111508000145826",
       "title": "[设备异常] 578设备异常断电跳匝",
@@ -68,25 +598,6 @@
       "updated_at": "2026-12-17 20:10:30"
     },
     {
-      "doc_uid": "KB-ANOM-202612151100000382437",
-      "title": "[设备异常] 表干架晃动",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "马小凡",
-      "tags": [
-        "设备异常",
-        "金属材料-涂层车间",
-        "涂覆",
-        "灰级",
-        "首次"
-      ],
-      "summary": "【金属材料-涂层车间 / 涂覆】表干架晃动 ｜ 真因：多次搬运导致固定螺丝松动，拧紧过程中方式错误导致螺纹螺丝损坏.",
-      "file_path": "06_生产异常流程归档/设备异常/2026-12/202612151100000382437_表干架晃动.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-16 20:17:30"
-    },
-    {
       "doc_uid": "KB-ANOM-202612142009000513114",
       "title": "[设备异常] 涂层车间涂覆机停止运行",
       "category": "ANOMALY_WORKFLOW",
@@ -102,6 +613,25 @@
       ],
       "summary": "【金属材料-涂层车间 / 涂层】涂层车间涂覆机停止运行 ｜ 真因：停止按钮损坏设备一直处于停止状态，无法启动",
       "file_path": "06_生产异常流程归档/设备异常/2026-12/202612142009000513114_涂层车间涂覆机停止运行.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-16 20:17:30"
+    },
+    {
+      "doc_uid": "KB-ANOM-202612151100000382437",
+      "title": "[设备异常] 表干架晃动",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "马小凡",
+      "tags": [
+        "设备异常",
+        "金属材料-涂层车间",
+        "涂覆",
+        "灰级",
+        "首次"
+      ],
+      "summary": "【金属材料-涂层车间 / 涂覆】表干架晃动 ｜ 真因：多次搬运导致固定螺丝松动，拧紧过程中方式错误导致螺纹螺丝损坏.",
+      "file_path": "06_生产异常流程归档/设备异常/2026-12/202612151100000382437_表干架晃动.md",
       "status": "ACTIVE",
       "updated_at": "2026-12-16 20:17:30"
     },
@@ -125,21 +655,21 @@
       "updated_at": "2026-12-15 02:17:30"
     },
     {
-      "doc_uid": "KB-ANOM-202612091537000269448",
-      "title": "[工艺异常] 3193设备RD3513半边爪形纹壁厚",
+      "doc_uid": "KB-ANOM-202612091104000148842",
+      "title": "[物料异常] 折叠工序0.0150操作丝掉涂层",
       "category": "ANOMALY_WORKFLOW",
       "category_dir": "06_生产异常流程归档",
       "owner_user_id": null,
-      "owner_user_name": "帅青",
+      "owner_user_name": "党艳蒙",
       "tags": [
-        "工艺异常",
-        "球囊车间",
-        "球囊成型",
+        "物料异常",
+        "PTA-YS/YX",
+        "DW6060 折叠工序",
         "黄级",
         "首次"
       ],
-      "summary": "【球囊车间 / 球囊成型】3193设备RD3513半边爪形纹壁厚 ｜ 真因：成型温度过冲",
-      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612091537000269448_3193设备RD3513半边爪形纹壁厚.md",
+      "summary": "【PTA-YS/YX / DW6060 折叠工序】折叠工序0.0150操作丝掉涂层 ｜ 真因：工艺和供应商调查中。优先更换折叠用丝。",
+      "file_path": "06_生产异常流程归档/物料异常/2026-12/202612091104000148842_折叠工序0.0150操作丝掉涂层.md",
       "status": "ACTIVE",
       "updated_at": "2026-12-14 14:17:30"
     },
@@ -163,21 +693,21 @@
       "updated_at": "2026-12-14 14:17:30"
     },
     {
-      "doc_uid": "KB-ANOM-202612091104000148842",
-      "title": "[物料异常] 折叠工序0.0150操作丝掉涂层",
+      "doc_uid": "KB-ANOM-202612091537000269448",
+      "title": "[工艺异常] 3193设备RD3513半边爪形纹壁厚",
       "category": "ANOMALY_WORKFLOW",
       "category_dir": "06_生产异常流程归档",
       "owner_user_id": null,
-      "owner_user_name": "党艳蒙",
+      "owner_user_name": "帅青",
       "tags": [
-        "物料异常",
-        "PTA-YS/YX",
-        "DW6060 折叠工序",
+        "工艺异常",
+        "球囊车间",
+        "球囊成型",
         "黄级",
         "首次"
       ],
-      "summary": "【PTA-YS/YX / DW6060 折叠工序】折叠工序0.0150操作丝掉涂层 ｜ 真因：工艺和供应商调查中。优先更换折叠用丝。",
-      "file_path": "06_生产异常流程归档/物料异常/2026-12/202612091104000148842_折叠工序0.0150操作丝掉涂层.md",
+      "summary": "【球囊车间 / 球囊成型】3193设备RD3513半边爪形纹壁厚 ｜ 真因：成型温度过冲",
+      "file_path": "06_生产异常流程归档/工艺异常/2026-12/202612091537000269448_3193设备RD3513半边爪形纹壁厚.md",
       "status": "ACTIVE",
       "updated_at": "2026-12-14 14:17:30"
     },
@@ -273,274 +803,18 @@
       "updated_at": "2026-12-04 10:38:59"
     },
     {
-      "doc_uid": "KB-ANOM-202511170926000497870",
-      "title": "[工艺异常] 脉通-SXS车间-李威威-球囊折叠-工艺异常-黄",
+      "doc_uid": "KB-ANOM-202509151334000474256",
+      "title": "[工艺异常] 脉通GYL车间张勃包装工艺黄",
       "category": "ANOMALY_WORKFLOW",
       "category_dir": "06_生产异常流程归档",
       "owner_user_id": null,
-      "owner_user_name": "李威威",
-      "tags": [
-        "工艺异常",
-        "重复发生"
-      ],
-      "summary": "【- / -】脉通-SXS车间-李威威-球囊折叠-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-11/202511170926000497870_脉通-SXS车间-李威威-球囊折叠-工艺异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202511141051000177464",
-      "title": "[工艺异常] 脉通-SXS车间-李威威-导丝口-工艺异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "李威威",
+      "owner_user_name": "张勃",
       "tags": [
         "工艺异常",
         "首次"
       ],
-      "summary": "【- / -】脉通-SXS车间-李威威-导丝口-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-11/202511141051000177464_脉通-SXS车间-李威威-导丝口-工艺异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202510311848000471731",
-      "title": "[质量异常] 脉通-前部车间-王珺-涂层-质量异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "王珺",
-      "tags": [
-        "质量异常",
-        "重复发生"
-      ],
-      "summary": "【- / -】脉通-前部车间-王珺-涂层-质量异常-黄",
-      "file_path": "06_生产异常流程归档/质量异常/2025-11/202510311848000471731_脉通-前部车间-王珺-涂层-质量异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202510311603000203809",
-      "title": "[工艺异常] 脉通-PTA-YS/YX-司旭晨-点胶-工艺异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "司旭晨",
-      "tags": [
-        "工艺异常",
-        "首次"
-      ],
-      "summary": "【- / -】脉通-PTA-YS/YX-司旭晨-点胶-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-11/202510311603000203809_脉通-PTA-YS_YX-司旭晨-点胶-工艺异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202510311050000013217",
-      "title": "[工艺异常] 脉通-GYL车间-程磊-高频焊接-工艺异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "程磊",
-      "tags": [
-        "工艺异常",
-        "首次"
-      ],
-      "summary": "【- / -】脉通-GYL车间-程磊-高频焊接-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-10/202510311050000013217_脉通-GYL车间-程磊-高频焊接-工艺异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202510291507000588566",
-      "title": "[物料异常] 脉通-PTA-YS/YX-司旭晨-连接件打标-物料异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "司旭晨",
-      "tags": [
-        "物料异常",
-        "首次"
-      ],
-      "summary": "【- / -】脉通-PTA-YS/YX-司旭晨-连接件打标-物料异常-黄",
-      "file_path": "06_生产异常流程归档/物料异常/2025-10/202510291507000588566_脉通-PTA-YS_YX-司旭晨-连接件打标-物料异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202510281858000170034",
-      "title": "[设备异常] 脉通-PTA-YS/YX-司旭晨-近端预吹点爆-设备异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "司旭晨",
-      "tags": [
-        "设备异常",
-        "首次"
-      ],
-      "summary": "【- / -】脉通-PTA-YS/YX-司旭晨-近端预吹点爆-设备异常-黄",
-      "file_path": "06_生产异常流程归档/设备异常/2025-10/202510281858000170034_脉通-PTA-YS_YX-司旭晨-近端预吹点爆-设备异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202510241603000562802",
-      "title": "[工艺异常] 脉通-PTA-YS/YX-司旭晨-远端焊接-工艺异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "司旭晨",
-      "tags": [
-        "工艺异常",
-        "重复发生"
-      ],
-      "summary": "【- / -】脉通-PTA-YS/YX-司旭晨-远端焊接-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-10/202510241603000562802_脉通-PTA-YS_YX-司旭晨-远端焊接-工艺异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202510241315000547045",
-      "title": "[工艺异常] 脉通-PTA-YS/YX-司旭晨-远端焊接-工艺异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "司旭晨",
-      "tags": [
-        "工艺异常",
-        "重复发生"
-      ],
-      "summary": "【- / -】脉通-PTA-YS/YX-司旭晨-远端焊接-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-10/202510241315000547045_脉通-PTA-YS_YX-司旭晨-远端焊接-工艺异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202511292108000464034",
-      "title": "[工艺异常] 脉通-球囊车间-帅青-球囊成型-工艺异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "帅青",
-      "tags": [
-        "工艺异常",
-        "首次"
-      ],
-      "summary": "【- / -】脉通-球囊车间-帅青-球囊成型-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-11/202511292108000464034_脉通-球囊车间-帅青-球囊成型-工艺异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202510221301000230943",
-      "title": "[工艺异常] 脉通-PTA-YS/YX-司旭晨-近端焊接-工艺异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "司旭晨",
-      "tags": [
-        "工艺异常",
-        "重复发生"
-      ],
-      "summary": "【- / -】脉通-PTA-YS/YX-司旭晨-近端焊接-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-10/202510221301000230943_脉通-PTA-YS_YX-司旭晨-近端焊接-工艺异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202510211318000068447",
-      "title": "[质量异常] 脉通-SXS车间-李威威-球囊折叠-质量异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "李威威",
-      "tags": [
-        "质量异常",
-        "首次"
-      ],
-      "summary": "【- / -】脉通-SXS车间-李威威-球囊折叠-质量异常-黄",
-      "file_path": "06_生产异常流程归档/质量异常/2025-10/202510211318000068447_脉通-SXS车间-李威威-球囊折叠-质量异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202510181807000056342",
-      "title": "[工艺异常] 脉通-PTA-YS/YX-司旭晨-远端焊接-工艺异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "司旭晨",
-      "tags": [
-        "工艺异常",
-        "重复发生"
-      ],
-      "summary": "【- / -】脉通-PTA-YS/YX-司旭晨-远端焊接-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-10/202510181807000056342_脉通-PTA-YS_YX-司旭晨-远端焊接-工艺异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202510170850000128730",
-      "title": "[工艺异常] 脉通-GYL车间-程磊-远端吹塑-工艺异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "程磊",
-      "tags": [
-        "工艺异常",
-        "重复发生"
-      ],
-      "summary": "【- / -】脉通-GYL车间-程磊-远端吹塑-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-10/202510170850000128730_脉通-GYL车间-程磊-远端吹塑-工艺异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202510151321000546463",
-      "title": "[工艺异常] 脉通-PTA-YS/YX-司旭晨-近端焊接-工艺异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "司旭晨",
-      "tags": [
-        "工艺异常",
-        "重复发生"
-      ],
-      "summary": "【- / -】脉通-PTA-YS/YX-司旭晨-近端焊接-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-10/202510151321000546463_脉通-PTA-YS_YX-司旭晨-近端焊接-工艺异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202510091312000488104",
-      "title": "[工艺异常] 脉通-GYL车间-程磊-远端吹塑-工艺异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "程磊",
-      "tags": [
-        "工艺异常",
-        "首次"
-      ],
-      "summary": "【- / -】脉通-GYL车间-程磊-远端吹塑-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-10/202510091312000488104_脉通-GYL车间-程磊-远端吹塑-工艺异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202509261810000590580",
-      "title": "[质量异常] 脉通-GYL车间-程磊-近端焊接工序-质量异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "程磊",
-      "tags": [
-        "质量异常",
-        "首次"
-      ],
-      "summary": "【- / -】脉通-GYL车间-程磊-近端焊接工序-质量异常-黄",
-      "file_path": "06_生产异常流程归档/质量异常/2025-09/202509261810000590580_脉通-GYL车间-程磊-近端焊接工序-质量异常-黄.md",
+      "summary": "【- / -】脉通GYL车间张勃包装工艺黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-09/202509151334000474256_脉通GYL车间张勃包装工艺黄.md",
       "status": "ACTIVE",
       "updated_at": "2026-12-03 17:30:23"
     },
@@ -561,72 +835,8 @@
       "updated_at": "2026-12-03 17:30:23"
     },
     {
-      "doc_uid": "KB-ANOM-202509151334000474256",
-      "title": "[工艺异常] 脉通GYL车间张勃包装工艺黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "张勃",
-      "tags": [
-        "工艺异常",
-        "首次"
-      ],
-      "summary": "【- / -】脉通GYL车间张勃包装工艺黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-09/202509151334000474256_脉通GYL车间张勃包装工艺黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202512021853000487717",
-      "title": "[工艺异常] 脉通-前部车间-栗洋-涂层-工艺异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "栗洋",
-      "tags": [
-        "工艺异常",
-        "首次"
-      ],
-      "summary": "【- / -】脉通-前部车间-栗洋-涂层-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-12/202512021853000487717_脉通-前部车间-栗洋-涂层-工艺异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202512021842000205916",
-      "title": "[质量异常] 脉通-前部车间-马艳香-导丝口自检二-质量异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "马艳香",
-      "tags": [
-        "质量异常",
-        "首次"
-      ],
-      "summary": "【- / -】脉通-前部车间-马艳香-导丝口自检二-质量异常-黄",
-      "file_path": "06_生产异常流程归档/质量异常/2025-12/202512021842000205916_脉通-前部车间-马艳香-导丝口自检二-质量异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202512021034000067532",
-      "title": "[工艺异常] 脉通-PTA-YS/YX-党艳蒙-泄漏工序-工艺异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "党艳蒙",
-      "tags": [
-        "工艺异常",
-        "重复发生"
-      ],
-      "summary": "【- / -】脉通-PTA-YS/YX-党艳蒙-泄漏工序-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-12/202512021034000067532_脉通-PTA-YS_YX-党艳蒙-泄漏工序-工艺异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202512011013000212000",
-      "title": "[质量异常] 脉通-GYL车间-程磊-显影环预压-质量异常-黄",
+      "doc_uid": "KB-ANOM-202509261810000590580",
+      "title": "[质量异常] 脉通-GYL车间-程磊-近端焊接工序-质量异常-黄",
       "category": "ANOMALY_WORKFLOW",
       "category_dir": "06_生产异常流程归档",
       "owner_user_id": null,
@@ -635,72 +845,104 @@
         "质量异常",
         "首次"
       ],
-      "summary": "【- / -】脉通-GYL车间-程磊-显影环预压-质量异常-黄",
-      "file_path": "06_生产异常流程归档/质量异常/2025-12/202512011013000212000_脉通-GYL车间-程磊-显影环预压-质量异常-黄.md",
+      "summary": "【- / -】脉通-GYL车间-程磊-近端焊接工序-质量异常-黄",
+      "file_path": "06_生产异常流程归档/质量异常/2025-09/202509261810000590580_脉通-GYL车间-程磊-近端焊接工序-质量异常-黄.md",
       "status": "ACTIVE",
       "updated_at": "2026-12-03 17:30:23"
     },
     {
-      "doc_uid": "KB-ANOM-202511302028000194893",
-      "title": "[质量异常] 脉通-前部车间-马艳香-远端-质量异常-黄",
+      "doc_uid": "KB-ANOM-202510091312000488104",
+      "title": "[工艺异常] 脉通-GYL车间-程磊-远端吹塑-工艺异常-黄",
       "category": "ANOMALY_WORKFLOW",
       "category_dir": "06_生产异常流程归档",
       "owner_user_id": null,
-      "owner_user_name": "马艳香",
-      "tags": [
-        "质量异常",
-        "重复发生"
-      ],
-      "summary": "【- / -】脉通-前部车间-马艳香-远端-质量异常-黄",
-      "file_path": "06_生产异常流程归档/质量异常/2025-12/202511302028000194893_脉通-前部车间-马艳香-远端-质量异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202511291458000523368",
-      "title": "[质量异常] 脉通-前部车间-马艳香-远端焊接后气泡，分层-质量异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "马艳香",
-      "tags": [
-        "质量异常",
-        "重复发生"
-      ],
-      "summary": "【- / -】脉通-前部车间-马艳香-远端焊接后气泡，分层-质量异常-黄",
-      "file_path": "06_生产异常流程归档/质量异常/2025-11/202511291458000523368_脉通-前部车间-马艳香-远端焊接后气泡，分层-质量异常-黄.md",
-      "status": "ACTIVE",
-      "updated_at": "2026-12-03 17:30:23"
-    },
-    {
-      "doc_uid": "KB-ANOM-202511290211000358632",
-      "title": "[工艺异常] 脉通-球囊车间-帅青-球囊成型-工艺异常-黄",
-      "category": "ANOMALY_WORKFLOW",
-      "category_dir": "06_生产异常流程归档",
-      "owner_user_id": null,
-      "owner_user_name": "帅青",
+      "owner_user_name": "程磊",
       "tags": [
         "工艺异常",
         "首次"
       ],
-      "summary": "【- / -】脉通-球囊车间-帅青-球囊成型-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-11/202511290211000358632_脉通-球囊车间-帅青-球囊成型-工艺异常-黄.md",
+      "summary": "【- / -】脉通-GYL车间-程磊-远端吹塑-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-10/202510091312000488104_脉通-GYL车间-程磊-远端吹塑-工艺异常-黄.md",
       "status": "ACTIVE",
       "updated_at": "2026-12-03 17:30:23"
     },
     {
-      "doc_uid": "KB-ANOM-202511281922000023753",
-      "title": "[物料异常] 脉通-前部车间-徐慧-远外管拉伸-物料异常-黄",
+      "doc_uid": "KB-ANOM-202510151321000546463",
+      "title": "[工艺异常] 脉通-PTA-YS/YX-司旭晨-近端焊接-工艺异常-黄",
       "category": "ANOMALY_WORKFLOW",
       "category_dir": "06_生产异常流程归档",
       "owner_user_id": null,
-      "owner_user_name": "徐慧",
+      "owner_user_name": "司旭晨",
       "tags": [
-        "物料异常",
+        "工艺异常",
         "重复发生"
       ],
-      "summary": "【- / -】脉通-前部车间-徐慧-远外管拉伸-物料异常-黄",
-      "file_path": "06_生产异常流程归档/物料异常/2025-11/202511281922000023753_脉通-前部车间-徐慧-远外管拉伸-物料异常-黄.md",
+      "summary": "【- / -】脉通-PTA-YS/YX-司旭晨-近端焊接-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-10/202510151321000546463_脉通-PTA-YS_YX-司旭晨-近端焊接-工艺异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202510170850000128730",
+      "title": "[工艺异常] 脉通-GYL车间-程磊-远端吹塑-工艺异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "程磊",
+      "tags": [
+        "工艺异常",
+        "重复发生"
+      ],
+      "summary": "【- / -】脉通-GYL车间-程磊-远端吹塑-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-10/202510170850000128730_脉通-GYL车间-程磊-远端吹塑-工艺异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202510181807000056342",
+      "title": "[工艺异常] 脉通-PTA-YS/YX-司旭晨-远端焊接-工艺异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "司旭晨",
+      "tags": [
+        "工艺异常",
+        "重复发生"
+      ],
+      "summary": "【- / -】脉通-PTA-YS/YX-司旭晨-远端焊接-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-10/202510181807000056342_脉通-PTA-YS_YX-司旭晨-远端焊接-工艺异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202510211318000068447",
+      "title": "[质量异常] 脉通-SXS车间-李威威-球囊折叠-质量异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "李威威",
+      "tags": [
+        "质量异常",
+        "首次"
+      ],
+      "summary": "【- / -】脉通-SXS车间-李威威-球囊折叠-质量异常-黄",
+      "file_path": "06_生产异常流程归档/质量异常/2025-10/202510211318000068447_脉通-SXS车间-李威威-球囊折叠-质量异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202510221301000230943",
+      "title": "[工艺异常] 脉通-PTA-YS/YX-司旭晨-近端焊接-工艺异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "司旭晨",
+      "tags": [
+        "工艺异常",
+        "重复发生"
+      ],
+      "summary": "【- / -】脉通-PTA-YS/YX-司旭晨-近端焊接-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-10/202510221301000230943_脉通-PTA-YS_YX-司旭晨-近端焊接-工艺异常-黄.md",
       "status": "ACTIVE",
       "updated_at": "2026-12-03 17:30:23"
     },
@@ -721,50 +963,162 @@
       "updated_at": "2026-12-03 17:30:23"
     },
     {
-      "doc_uid": "KB-ANOM-202511280202000116421",
-      "title": "[工艺异常] 脉通-球囊车间-帅青-球囊成型-工艺异常-黄",
+      "doc_uid": "KB-ANOM-202510241315000547045",
+      "title": "[工艺异常] 脉通-PTA-YS/YX-司旭晨-远端焊接-工艺异常-黄",
       "category": "ANOMALY_WORKFLOW",
       "category_dir": "06_生产异常流程归档",
       "owner_user_id": null,
-      "owner_user_name": "帅青",
+      "owner_user_name": "司旭晨",
       "tags": [
         "工艺异常",
-        "首次"
+        "重复发生"
       ],
-      "summary": "【- / -】脉通-球囊车间-帅青-球囊成型-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-11/202511280202000116421_脉通-球囊车间-帅青-球囊成型-工艺异常-黄.md",
+      "summary": "【- / -】脉通-PTA-YS/YX-司旭晨-远端焊接-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-10/202510241315000547045_脉通-PTA-YS_YX-司旭晨-远端焊接-工艺异常-黄.md",
       "status": "ACTIVE",
       "updated_at": "2026-12-03 17:30:23"
     },
     {
-      "doc_uid": "KB-ANOM-202511280148000327089",
-      "title": "[工艺异常] 脉通-球囊车间-帅青-球囊成型-工艺异常-黄",
+      "doc_uid": "KB-ANOM-202510241603000562802",
+      "title": "[工艺异常] 脉通-PTA-YS/YX-司旭晨-远端焊接-工艺异常-黄",
       "category": "ANOMALY_WORKFLOW",
       "category_dir": "06_生产异常流程归档",
       "owner_user_id": null,
-      "owner_user_name": "帅青",
+      "owner_user_name": "司旭晨",
       "tags": [
         "工艺异常",
-        "首次"
+        "重复发生"
       ],
-      "summary": "【- / -】脉通-球囊车间-帅青-球囊成型-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-11/202511280148000327089_脉通-球囊车间-帅青-球囊成型-工艺异常-黄.md",
+      "summary": "【- / -】脉通-PTA-YS/YX-司旭晨-远端焊接-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-10/202510241603000562802_脉通-PTA-YS_YX-司旭晨-远端焊接-工艺异常-黄.md",
       "status": "ACTIVE",
       "updated_at": "2026-12-03 17:30:23"
     },
     {
-      "doc_uid": "KB-ANOM-202511261625000368019",
-      "title": "[工艺异常] 脉通-PTA-YS/YX-党艳蒙-连接件点胶-工艺异常-黄",
+      "doc_uid": "KB-ANOM-202510281858000170034",
+      "title": "[设备异常] 脉通-PTA-YS/YX-司旭晨-近端预吹点爆-设备异常-黄",
       "category": "ANOMALY_WORKFLOW",
       "category_dir": "06_生产异常流程归档",
       "owner_user_id": null,
-      "owner_user_name": "党艳蒙",
+      "owner_user_name": "司旭晨",
+      "tags": [
+        "设备异常",
+        "首次"
+      ],
+      "summary": "【- / -】脉通-PTA-YS/YX-司旭晨-近端预吹点爆-设备异常-黄",
+      "file_path": "06_生产异常流程归档/设备异常/2025-10/202510281858000170034_脉通-PTA-YS_YX-司旭晨-近端预吹点爆-设备异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202510291507000588566",
+      "title": "[物料异常] 脉通-PTA-YS/YX-司旭晨-连接件打标-物料异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "司旭晨",
+      "tags": [
+        "物料异常",
+        "首次"
+      ],
+      "summary": "【- / -】脉通-PTA-YS/YX-司旭晨-连接件打标-物料异常-黄",
+      "file_path": "06_生产异常流程归档/物料异常/2025-10/202510291507000588566_脉通-PTA-YS_YX-司旭晨-连接件打标-物料异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202510311050000013217",
+      "title": "[工艺异常] 脉通-GYL车间-程磊-高频焊接-工艺异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "程磊",
       "tags": [
         "工艺异常",
         "首次"
       ],
-      "summary": "【- / -】脉通-PTA-YS/YX-党艳蒙-连接件点胶-工艺异常-黄",
-      "file_path": "06_生产异常流程归档/工艺异常/2025-11/202511261625000368019_脉通-PTA-YS_YX-党艳蒙-连接件点胶-工艺异常-黄.md",
+      "summary": "【- / -】脉通-GYL车间-程磊-高频焊接-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-10/202510311050000013217_脉通-GYL车间-程磊-高频焊接-工艺异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202510311603000203809",
+      "title": "[工艺异常] 脉通-PTA-YS/YX-司旭晨-点胶-工艺异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "司旭晨",
+      "tags": [
+        "工艺异常",
+        "首次"
+      ],
+      "summary": "【- / -】脉通-PTA-YS/YX-司旭晨-点胶-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-11/202510311603000203809_脉通-PTA-YS_YX-司旭晨-点胶-工艺异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202510311848000471731",
+      "title": "[质量异常] 脉通-前部车间-王珺-涂层-质量异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "王珺",
+      "tags": [
+        "质量异常",
+        "重复发生"
+      ],
+      "summary": "【- / -】脉通-前部车间-王珺-涂层-质量异常-黄",
+      "file_path": "06_生产异常流程归档/质量异常/2025-11/202510311848000471731_脉通-前部车间-王珺-涂层-质量异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202511141051000177464",
+      "title": "[工艺异常] 脉通-SXS车间-李威威-导丝口-工艺异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "李威威",
+      "tags": [
+        "工艺异常",
+        "首次"
+      ],
+      "summary": "【- / -】脉通-SXS车间-李威威-导丝口-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-11/202511141051000177464_脉通-SXS车间-李威威-导丝口-工艺异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202511170926000497870",
+      "title": "[工艺异常] 脉通-SXS车间-李威威-球囊折叠-工艺异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "李威威",
+      "tags": [
+        "工艺异常",
+        "重复发生"
+      ],
+      "summary": "【- / -】脉通-SXS车间-李威威-球囊折叠-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-11/202511170926000497870_脉通-SXS车间-李威威-球囊折叠-工艺异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202511201330000354156",
+      "title": "[质量异常] 百通-百通PI注册人-周礼波-内包装-质量异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "周礼波",
+      "tags": [
+        "质量异常",
+        "首次"
+      ],
+      "summary": "【- / -】百通-百通PI注册人-周礼波-内包装-质量异常-黄",
+      "file_path": "06_生产异常流程归档/质量异常/2025-11/202511201330000354156_百通-百通PI注册人-周礼波-内包装-质量异常-黄.md",
       "status": "ACTIVE",
       "updated_at": "2026-12-03 17:30:23"
     },
@@ -785,18 +1139,194 @@
       "updated_at": "2026-12-03 17:30:23"
     },
     {
-      "doc_uid": "KB-ANOM-202511201330000354156",
-      "title": "[质量异常] 百通-百通PI注册人-周礼波-内包装-质量异常-黄",
+      "doc_uid": "KB-ANOM-202511261625000368019",
+      "title": "[工艺异常] 脉通-PTA-YS/YX-党艳蒙-连接件点胶-工艺异常-黄",
       "category": "ANOMALY_WORKFLOW",
       "category_dir": "06_生产异常流程归档",
       "owner_user_id": null,
-      "owner_user_name": "周礼波",
+      "owner_user_name": "党艳蒙",
+      "tags": [
+        "工艺异常",
+        "首次"
+      ],
+      "summary": "【- / -】脉通-PTA-YS/YX-党艳蒙-连接件点胶-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-11/202511261625000368019_脉通-PTA-YS_YX-党艳蒙-连接件点胶-工艺异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202511280148000327089",
+      "title": "[工艺异常] 脉通-球囊车间-帅青-球囊成型-工艺异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "首次"
+      ],
+      "summary": "【- / -】脉通-球囊车间-帅青-球囊成型-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-11/202511280148000327089_脉通-球囊车间-帅青-球囊成型-工艺异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202511280202000116421",
+      "title": "[工艺异常] 脉通-球囊车间-帅青-球囊成型-工艺异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "首次"
+      ],
+      "summary": "【- / -】脉通-球囊车间-帅青-球囊成型-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-11/202511280202000116421_脉通-球囊车间-帅青-球囊成型-工艺异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202511281922000023753",
+      "title": "[物料异常] 脉通-前部车间-徐慧-远外管拉伸-物料异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "徐慧",
+      "tags": [
+        "物料异常",
+        "重复发生"
+      ],
+      "summary": "【- / -】脉通-前部车间-徐慧-远外管拉伸-物料异常-黄",
+      "file_path": "06_生产异常流程归档/物料异常/2025-11/202511281922000023753_脉通-前部车间-徐慧-远外管拉伸-物料异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202511290211000358632",
+      "title": "[工艺异常] 脉通-球囊车间-帅青-球囊成型-工艺异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "首次"
+      ],
+      "summary": "【- / -】脉通-球囊车间-帅青-球囊成型-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-11/202511290211000358632_脉通-球囊车间-帅青-球囊成型-工艺异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202511291458000523368",
+      "title": "[质量异常] 脉通-前部车间-马艳香-远端焊接后气泡，分层-质量异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "马艳香",
+      "tags": [
+        "质量异常",
+        "重复发生"
+      ],
+      "summary": "【- / -】脉通-前部车间-马艳香-远端焊接后气泡，分层-质量异常-黄",
+      "file_path": "06_生产异常流程归档/质量异常/2025-11/202511291458000523368_脉通-前部车间-马艳香-远端焊接后气泡，分层-质量异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202511292108000464034",
+      "title": "[工艺异常] 脉通-球囊车间-帅青-球囊成型-工艺异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "帅青",
+      "tags": [
+        "工艺异常",
+        "首次"
+      ],
+      "summary": "【- / -】脉通-球囊车间-帅青-球囊成型-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-11/202511292108000464034_脉通-球囊车间-帅青-球囊成型-工艺异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202511302028000194893",
+      "title": "[质量异常] 脉通-前部车间-马艳香-远端-质量异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "马艳香",
+      "tags": [
+        "质量异常",
+        "重复发生"
+      ],
+      "summary": "【- / -】脉通-前部车间-马艳香-远端-质量异常-黄",
+      "file_path": "06_生产异常流程归档/质量异常/2025-12/202511302028000194893_脉通-前部车间-马艳香-远端-质量异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202512011013000212000",
+      "title": "[质量异常] 脉通-GYL车间-程磊-显影环预压-质量异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "程磊",
       "tags": [
         "质量异常",
         "首次"
       ],
-      "summary": "【- / -】百通-百通PI注册人-周礼波-内包装-质量异常-黄",
-      "file_path": "06_生产异常流程归档/质量异常/2025-11/202511201330000354156_百通-百通PI注册人-周礼波-内包装-质量异常-黄.md",
+      "summary": "【- / -】脉通-GYL车间-程磊-显影环预压-质量异常-黄",
+      "file_path": "06_生产异常流程归档/质量异常/2025-12/202512011013000212000_脉通-GYL车间-程磊-显影环预压-质量异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202512021034000067532",
+      "title": "[工艺异常] 脉通-PTA-YS/YX-党艳蒙-泄漏工序-工艺异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "党艳蒙",
+      "tags": [
+        "工艺异常",
+        "重复发生"
+      ],
+      "summary": "【- / -】脉通-PTA-YS/YX-党艳蒙-泄漏工序-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-12/202512021034000067532_脉通-PTA-YS_YX-党艳蒙-泄漏工序-工艺异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202512021842000205916",
+      "title": "[质量异常] 脉通-前部车间-马艳香-导丝口自检二-质量异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "马艳香",
+      "tags": [
+        "质量异常",
+        "首次"
+      ],
+      "summary": "【- / -】脉通-前部车间-马艳香-导丝口自检二-质量异常-黄",
+      "file_path": "06_生产异常流程归档/质量异常/2025-12/202512021842000205916_脉通-前部车间-马艳香-导丝口自检二-质量异常-黄.md",
+      "status": "ACTIVE",
+      "updated_at": "2026-12-03 17:30:23"
+    },
+    {
+      "doc_uid": "KB-ANOM-202512021853000487717",
+      "title": "[工艺异常] 脉通-前部车间-栗洋-涂层-工艺异常-黄",
+      "category": "ANOMALY_WORKFLOW",
+      "category_dir": "06_生产异常流程归档",
+      "owner_user_id": null,
+      "owner_user_name": "栗洋",
+      "tags": [
+        "工艺异常",
+        "首次"
+      ],
+      "summary": "【- / -】脉通-前部车间-栗洋-涂层-工艺异常-黄",
+      "file_path": "06_生产异常流程归档/工艺异常/2025-12/202512021853000487717_脉通-前部车间-栗洋-涂层-工艺异常-黄.md",
       "status": "ACTIVE",
       "updated_at": "2026-12-03 17:30:23"
     },
